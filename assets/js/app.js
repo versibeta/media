@@ -1,6 +1,4 @@
-import { supabase, signInWithGoogle, signOut, getSessionAndProfile } from './supabase-client.js';
 import { renderMediaPlayer } from './media-renderer.js';
-import { mountAdminPanel } from './admin-panel.js';
 import { detectMediaSource, resolveMediaSource, renderMediaPreview } from './media-editor.js';
 
 const state = {
@@ -54,10 +52,11 @@ const el = {
   btnSubmitEditorModal: document.getElementById('btnSubmitEditorModal'),
 };
 
-const adminController = mountAdminPanel(el.adminPanel, {
-  getProfile: () => state.profile,
-  onDataChanged: loadFeed,
-});
+let supabase = null;
+let signInWithGoogle = async () => {};
+let signOut = async () => {};
+let getSessionAndProfile = async () => ({ profile: null });
+let adminController = { refreshAdmin: async () => {} };
 
 const EDIT_PENCIL_SVG = `
   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -251,15 +250,17 @@ function renderDrawerCategories() {
 }
 
 async function loadSettings() {
+  if (!supabase) {
+    renderDrawerCategories();
+    return;
+  }
   try {
     const { data, error } = await withTimeout(
       supabase.from('site_settings').select('key, value'),
       8000,
       'pengaturan'
     );
-    if (error) {
-      console.warn('Gagal memuat site_settings:', error.message);
-    } else {
+    if (!error) {
       for (const row of data || []) {
         if (row.key === 'categories' && Array.isArray(row.value)) state.categories = row.value;
         if (row.key === 'comments_enabled') state.commentsEnabled = Boolean(row.value);
@@ -272,6 +273,11 @@ async function loadSettings() {
 }
 
 async function syncAuthUI() {
+  if (!supabase) {
+    state.profile = null;
+    return;
+  }
+
   let session = null;
   let profile = null;
 
@@ -372,6 +378,11 @@ function renderFeedError(message) {
 
 async function loadFeed() {
   if (!el.newsFeed) return;
+  if (!supabase) {
+    renderFeedError('Klien Supabase belum termuat (cek ./assets/js/supabase-client.js).');
+    return;
+  }
+
   const isSuper = isSuperUserProfile(state.profile);
 
   const runQuery = async (orderCol) => {
@@ -474,6 +485,7 @@ async function loadFeed() {
 }
 
 async function loadCommentsForNews(newsId, targetEl) {
+  if (!supabase) return;
   const isSuper = isSuperUserProfile(state.profile);
 
   try {
@@ -616,7 +628,7 @@ el.newsFeed?.addEventListener('click', async (e) => {
     return;
   }
 
-  if (!isSuperUserProfile(state.profile)) return;
+  if (!isSuperUserProfile(state.profile) || !supabase) return;
 
   const openBtn = e.target.closest('[data-open-editor]');
   if (openBtn) {
@@ -667,7 +679,7 @@ el.newsFeed?.addEventListener('click', async (e) => {
 
 el.editorModalForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (!isSuperUserProfile(state.profile) || !state.modalContext) return;
+  if (!isSuperUserProfile(state.profile) || !state.modalContext || !supabase) return;
 
   const ctx = state.modalContext;
   const fd = new FormData(el.editorModalForm);
@@ -741,7 +753,7 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
 
 el.newsFeed?.addEventListener('submit', async (e) => {
   const form = e.target.closest('.comment-form');
-  if (!form || !state.profile) return;
+  if (!form || !state.profile || !supabase) return;
   e.preventDefault();
   const body = form.elements.body.value.trim();
   if (!body) return;
@@ -756,16 +768,41 @@ el.newsFeed?.addEventListener('submit', async (e) => {
   }
 });
 
-supabase.auth.onAuthStateChange(async () => {
+async function initSupabaseModules() {
   try {
-    await syncAuthUI();
-    await loadFeed();
+    const sbMod = await import('./supabase-client.js');
+    supabase = sbMod.supabase || null;
+    signInWithGoogle = sbMod.signInWithGoogle || signInWithGoogle;
+    signOut = sbMod.signOut || signOut;
+    getSessionAndProfile = sbMod.getSessionAndProfile || getSessionAndProfile;
   } catch (err) {
-    console.error('onAuthStateChange error:', err);
+    console.warn('Gagal memuat supabase-client.js:', err);
   }
-});
+
+  try {
+    const adminMod = await import('./admin-panel.js');
+    if (typeof adminMod.mountAdminPanel === 'function' && el.adminPanel) {
+      adminController = adminMod.mountAdminPanel(el.adminPanel, {
+        getProfile: () => state.profile,
+        onDataChanged: loadFeed,
+      });
+    }
+  } catch (err) {
+    console.warn('Gagal memuat admin-panel.js:', err);
+  }
+
+  supabase?.auth?.onAuthStateChange?.(async () => {
+    try {
+      await syncAuthUI();
+      await loadFeed();
+    } catch (err) {
+      console.error('onAuthStateChange error:', err);
+    }
+  });
+}
 
 async function initApp() {
+  await initSupabaseModules();
   await loadSettings();
   await syncAuthUI();
   try {

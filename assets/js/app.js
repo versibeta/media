@@ -69,12 +69,13 @@ function safeCssEscape(value = '') {
   return str.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
 }
 
-function withTimeout(promise, ms = 8000, label = 'Permintaan') {
+function withTimeout(promiseOrThenable, ms = 8000, label = 'Permintaan') {
   let timer = null;
+  const work = Promise.resolve().then(() => promiseOrThenable);
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`${label} timeout (${ms}ms)`)), ms);
   });
-  return Promise.race([Promise.resolve(promise), timeout]).finally(() => {
+  return Promise.race([work, timeout]).finally(() => {
     if (timer) clearTimeout(timer);
   });
 }
@@ -192,8 +193,13 @@ async function loadProfile() {
   }
 
   try {
+    const profileQuery = state.supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle();
     const { data, error } = await withTimeout(
-      state.supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+      profileQuery.then((res) => res),
       7000,
       'Profil'
     );
@@ -323,13 +329,17 @@ function renderFeed() {
     const id = String(item.id);
     const slot = els.newsFeed.querySelector(`[data-media-slot="${safeCssEscape(id)}"]`);
     if (slot && hasMedia(item)) {
-      void renderMediaIntoSlot({
-        slot,
-        url: item.media_url,
-        sourceType: item.source_type,
-      }).catch((err) => {
-        console.warn('Render media gagal:', err);
-      });
+      void (async () => {
+        try {
+          await renderMediaIntoSlot({
+            slot,
+            url: item.media_url,
+            sourceType: item.source_type,
+          });
+        } catch (err) {
+          console.warn('Render media gagal:', err);
+        }
+      })();
     }
     void loadComments(id);
   }
@@ -355,7 +365,11 @@ async function loadFeed() {
   }
 
   try {
-    const { data, error } = await withTimeout(query, 10000, 'Memuat berita');
+    const { data, error } = await withTimeout(
+      query.then((res) => res),
+      10000,
+      'Memuat berita'
+    );
     if (error) {
       setFeedMessage(`<p class="muted">Gagal memuat berita: ${escapeHtml(error.message)}</p>`);
       return;
@@ -652,7 +666,11 @@ async function initApp() {
   }
 
   try {
-    const authRes = await withTimeout(state.supabase.auth.getSession(), 7000, 'Auth session');
+    const authRes = await withTimeout(
+      state.supabase.auth.getSession().then((res) => res),
+      7000,
+      'Auth session'
+    );
     state.session = authRes?.data?.session || null;
   } catch (err) {
     console.warn('getSession gagal:', err);
@@ -681,4 +699,13 @@ window.__mediaPreviewHelper = {
   buildMediaPreviewHtml: buildMediaPreviewFallback,
 };
 
-void initApp();
+void (async () => {
+  try {
+    await initApp();
+  } catch (err) {
+    console.error('initApp gagal:', err);
+    setFeedMessage(
+      `<p class="muted">Gagal memuat aplikasi: ${escapeHtml(err?.message || String(err))}</p>`
+    );
+  }
+})();

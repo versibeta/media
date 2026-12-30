@@ -693,7 +693,7 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
         : await resolveMediaSource(rawInput, null, currentItem?.source_type || '');
     const cleanUrl = detected.url || rawInput;
 
-    const { error } = await supabase
+    const { data: updated, error } = await supabase
       .from('news')
       .update({
         source_type: detected.source_type,
@@ -701,8 +701,15 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
         updated_at: new Date().toISOString(),
         updated_by: state.profile.id,
       })
-      .eq('id', ctx.id);
+      .eq('id', ctx.id)
+      .select('id, source_type, media_url')
+      .maybeSingle();
+
     if (error) return alert(`Gagal save video: ${error.message}`);
+    if (!updated) {
+      return alert('Update tidak tersimpan (cek policy RLS UPDATE pada tabel news).');
+    }
+
     closeEditorModal();
     await loadFeed();
     return;

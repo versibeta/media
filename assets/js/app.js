@@ -7,6 +7,9 @@ const state = {
   categories: ['Umum', 'Liputan', 'Singkat', 'Arsip'],
   commentsEnabled: true,
   profile: null,
+  newsById: new Map(),
+  commentsById: new Map(),
+  modalContext: null, // { mode: 'media' | 'narration' | 'comment', id: string, newsId?: string }
 };
 
 const el = {
@@ -37,6 +40,15 @@ const el = {
   btnCloseProfile: document.getElementById('btnCloseProfile'),
   adminPanel: document.getElementById('adminPanel'),
   newsFeed: document.getElementById('newsFeed'),
+
+  editorBackdrop: document.getElementById('editorBackdrop'),
+  editorModal: document.getElementById('editorModal'),
+  editorModalTitle: document.getElementById('editorModalTitle'),
+  editorModalForm: document.getElementById('editorModalForm'),
+  editorModalFields: document.getElementById('editorModalFields'),
+  btnCloseEditorModal: document.getElementById('btnCloseEditorModal'),
+  btnCancelEditorModal: document.getElementById('btnCancelEditorModal'),
+  btnSubmitEditorModal: document.getElementById('btnSubmitEditorModal'),
 };
 
 const adminController = mountAdminPanel(el.adminPanel, {
@@ -78,6 +90,99 @@ function setDrawerOpen(open) {
 function setAccountMenuOpen(open) {
   el.accountDropdown?.classList.toggle('hidden', !open);
   el.btnAccountToggle?.setAttribute('aria-expanded', String(open));
+}
+
+function closeEditorModal() {
+  state.modalContext = null;
+  el.editorModal?.classList.add('hidden');
+  el.editorBackdrop?.classList.add('hidden');
+  if (el.editorModalFields) el.editorModalFields.innerHTML = '';
+}
+
+function openEditorModal(context) {
+  if (!isSuperUserProfile(state.profile)) return;
+  state.modalContext = context;
+
+  const types = ['youtube', 'drive', 'tiktok', 'instagram', 'facebook', 'mp4'];
+
+  if (context.mode === 'media') {
+    const item = state.newsById.get(context.id);
+    if (!item) return;
+    el.editorModalTitle.textContent = 'Edit Video & Sumber Media';
+    el.editorModalFields.innerHTML = `
+      <label>
+        Sumber Video
+        <select name="source_type">
+          ${types
+            .map((t) => `<option value="${t}" ${item.source_type === t ? 'selected' : ''}>${t.toUpperCase()}</option>`)
+            .join('')}
+        </select>
+      </label>
+      <label>
+        URL Video / Media
+        <input name="media_url" type="url" value="${escapeHtml(item.media_url || '')}" required />
+      </label>
+    `;
+  } else if (context.mode === 'narration') {
+    const item = state.newsById.get(context.id);
+    if (!item) return;
+    const catList = state.categories.includes(item.category)
+      ? state.categories
+      : [item.category, ...state.categories].filter(Boolean);
+    el.editorModalTitle.textContent = 'Edit Judul & Narasi Berita';
+    el.editorModalFields.innerHTML = `
+      <label>
+        Judul
+        <input name="title" type="text" value="${escapeHtml(item.title || '')}" required />
+      </label>
+      <label>
+        Kategori
+        <select name="category">
+          ${catList
+            .map((c) => `<option value="${escapeHtml(c)}" ${item.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`)
+            .join('')}
+        </select>
+      </label>
+      <label>
+        Status
+        <select name="status">
+          <option value="published" ${item.status === 'published' ? 'selected' : ''}>published</option>
+          <option value="draft" ${item.status === 'draft' ? 'selected' : ''}>draft</option>
+        </select>
+      </label>
+      <label class="modal-check">
+        <input name="is_pinned" type="checkbox" ${item.is_pinned ? 'checked' : ''} />
+        Sematkan sebagai berita UTAMA
+      </label>
+      <label>
+        Narasi
+        <textarea name="narration" rows="7" required>${escapeHtml(item.narration || '')}</textarea>
+      </label>
+    `;
+  } else if (context.mode === 'comment') {
+    const comment = state.commentsById.get(context.id);
+    if (!comment) return;
+    el.editorModalTitle.textContent = 'Edit Komentar';
+    el.editorModalFields.innerHTML = `
+      <label>
+        Status Moderasi
+        <select name="status">
+          <option value="approved" ${comment.status === 'approved' ? 'selected' : ''}>approved</option>
+          <option value="pending" ${comment.status === 'pending' ? 'selected' : ''}>pending</option>
+          <option value="hidden" ${comment.status === 'hidden' ? 'selected' : ''}>hidden</option>
+        </select>
+      </label>
+      <label>
+        Isi Komentar
+        <textarea name="body" rows="4" required>${escapeHtml(comment.body || '')}</textarea>
+      </label>
+    `;
+  }
+
+  setAccountMenuOpen(false);
+  setDrawerOpen(false);
+  el.editorBackdrop?.classList.remove('hidden');
+  el.editorModal?.classList.remove('hidden');
 }
 
 function getInitials(profile) {
@@ -194,69 +299,10 @@ async function syncAuthUI() {
 
   if (!isSuper) {
     el.adminPanel?.classList.add('hidden');
+    closeEditorModal();
   } else if (el.adminPanel && !el.adminPanel.classList.contains('hidden')) {
     await adminController.refreshAdmin();
   }
-}
-
-function buildMediaEditorHtml(item) {
-  const types = ['youtube', 'drive', 'tiktok', 'instagram', 'facebook', 'mp4'];
-  const options = types
-    .map((t) => `<option value="${t}" ${item.source_type === t ? 'selected' : ''}>${t.toUpperCase()}</option>`)
-    .join('');
-  return `
-    <form class="inline-editor media-editor-form" data-id="${escapeHtml(item.id)}">
-      <label>
-        Sumber Video
-        <select name="source_type">${options}</select>
-      </label>
-      <label>
-        URL Video / Media
-        <input name="media_url" type="url" value="${escapeHtml(item.media_url || '')}" required />
-      </label>
-      <div class="inline-editor-actions">
-        <button type="button" class="btn-subtle" data-cancel-editor="media">Batal</button>
-        <button type="submit" class="btn-primary">Simpan Video</button>
-      </div>
-    </form>
-  `;
-}
-
-function buildNarrationEditorHtml(item) {
-  const catOptions = state.categories
-    .map((c) => `<option value="${escapeHtml(c)}" ${item.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`)
-    .join('');
-  return `
-    <form class="inline-editor narration-editor-form" data-id="${escapeHtml(item.id)}">
-      <label>
-        Judul
-        <input name="title" type="text" value="${escapeHtml(item.title || '')}" required />
-      </label>
-      <label>
-        Kategori
-        <select name="category">${catOptions}</select>
-      </label>
-      <label>
-        Status
-        <select name="status">
-          <option value="published" ${item.status === 'published' ? 'selected' : ''}>published</option>
-          <option value="draft" ${item.status === 'draft' ? 'selected' : ''}>draft</option>
-        </select>
-      </label>
-      <label style="display:flex;align-items:center;gap:8px;font-weight:500;">
-        <input name="is_pinned" type="checkbox" ${item.is_pinned ? 'checked' : ''} style="width:auto;" />
-        Sematkan sebagai berita UTAMA
-      </label>
-      <label>
-        Narasi
-        <textarea name="narration" rows="6" required>${escapeHtml(item.narration || '')}</textarea>
-      </label>
-      <div class="inline-editor-actions">
-        <button type="button" class="btn-subtle" data-cancel-editor="narration">Batal</button>
-        <button type="submit" class="btn-primary">Simpan Narasi</button>
-      </div>
-    </form>
-  `;
 }
 
 async function loadFeed() {
@@ -269,12 +315,8 @@ async function loadFeed() {
     .order('is_pinned', { ascending: false })
     .order('published_at', { ascending: false, nullsLast: true });
 
-  if (!isSuper) {
-    q = q.eq('status', 'published');
-  }
-  if (state.category !== 'Semua') {
-    q = q.eq('category', state.category);
-  }
+  if (!isSuper) q = q.eq('status', 'published');
+  if (state.category !== 'Semua') q = q.eq('category', state.category);
 
   const { data: items, error } = await q;
   if (error) {
@@ -287,12 +329,14 @@ async function loadFeed() {
     return;
   }
 
+  state.newsById.clear();
   el.newsFeed.innerHTML = '';
+
   for (const item of items) {
+    state.newsById.set(item.id, item);
+
     const article = document.createElement('article');
     article.className = 'news-card';
-    article.dataset.newsJson = encodeURIComponent(JSON.stringify(item));
-
     article.innerHTML = `
       <div class="media-section">
         <div class="player-slot"></div>
@@ -301,7 +345,6 @@ async function loadFeed() {
             ? `<button type="button" class="section-edit-btn" data-open-editor="media" data-id="${escapeHtml(item.id)}" title="Edit video &amp; sumber" aria-label="Edit video &amp; sumber">${EDIT_PENCIL_SVG}</button>`
             : ''
         }
-        <div class="media-editor-slot hidden"></div>
       </div>
 
       <div class="card-topbar">
@@ -327,7 +370,6 @@ async function loadFeed() {
         }
         <h2>${escapeHtml(item.title || '')}</h2>
         <div class="narration">${escapeHtml(item.narration || '')}</div>
-        <div class="narration-editor-slot hidden"></div>
       </div>
 
       <div class="comments-box" data-news-id="${escapeHtml(item.id)}">
@@ -361,7 +403,7 @@ async function loadCommentsForNews(newsId, targetEl) {
   try {
     let q = supabase
       .from('comments')
-      .select('id, body, status, profiles(full_name)')
+      .select('id, news_id, body, status, profiles(full_name)')
       .eq('news_id', newsId)
       .order('created_at', { ascending: false });
 
@@ -371,11 +413,15 @@ async function loadCommentsForNews(newsId, targetEl) {
     if (error) {
       let fb = supabase
         .from('comments')
-        .select('id, body, status')
+        .select('id, news_id, body, status')
         .eq('news_id', newsId)
         .order('created_at', { ascending: false });
       if (!isSuper) fb = fb.eq('status', 'approved');
       data = (await fb).data;
+    }
+
+    for (const c of data || []) {
+      state.commentsById.set(c.id, { ...c, news_id: c.news_id || newsId });
     }
 
     targetEl.innerHTML = data?.length
@@ -387,17 +433,16 @@ async function loadCommentsForNews(newsId, targetEl) {
                 : '';
             const controls = isSuper
               ? `<div class="comment-actions" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
-                   <button type="button" class="btn-subtle" data-c-action="edit" data-cid="${escapeHtml(c.id)}">Edit</button>
-                   <button type="button" class="btn-subtle" data-c-action="toggle-status" data-cid="${escapeHtml(c.id)}" data-status="${escapeHtml(c.status || 'approved')}">
+                   <button type="button" class="btn-subtle" data-c-action="edit" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Edit</button>
+                   <button type="button" class="btn-subtle" data-c-action="toggle-status" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}" data-status="${escapeHtml(c.status || 'approved')}">
                      ${c.status === 'approved' ? 'Sembunyikan' : 'Setujui'}
                    </button>
-                   <button type="button" class="btn-subtle" data-c-action="delete" data-cid="${escapeHtml(c.id)}">Hapus</button>
+                   <button type="button" class="btn-subtle" data-c-action="delete" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Hapus</button>
                  </div>`
               : '';
             return `<div class="comment-item">
               <strong>${escapeHtml(c.profiles?.full_name || 'Pembaca')}:</strong>${statusTag}
               <span class="comment-body">${escapeHtml(c.body)}</span>
-              <div class="comment-editor-slot hidden"></div>
               ${controls}
             </div>`;
           })
@@ -445,8 +490,13 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     setDrawerOpen(false);
     setAccountMenuOpen(false);
+    closeEditorModal();
   }
 });
+
+el.btnCloseEditorModal?.addEventListener('click', closeEditorModal);
+el.btnCancelEditorModal?.addEventListener('click', closeEditorModal);
+el.editorBackdrop?.addEventListener('click', closeEditorModal);
 
 el.menuActionLogin?.addEventListener('click', () => {
   setAccountMenuOpen(false);
@@ -486,32 +536,14 @@ el.accountAvatarImg?.addEventListener('error', () => {
 el.newsFeed?.addEventListener('click', async (e) => {
   if (!isSuperUserProfile(state.profile)) return;
 
-  const article = e.target.closest('.news-card');
-  const item = article?.dataset.newsJson
-    ? JSON.parse(decodeURIComponent(article.dataset.newsJson))
-    : null;
-
   const openBtn = e.target.closest('[data-open-editor]');
-  if (openBtn && item) {
-    const kind = openBtn.dataset.openEditor;
-    if (kind === 'media') {
-      const slot = article.querySelector('.media-editor-slot');
-      slot.innerHTML = buildMediaEditorHtml(item);
-      slot.classList.remove('hidden');
-    } else if (kind === 'narration') {
-      const slot = article.querySelector('.narration-editor-slot');
-      slot.innerHTML = buildNarrationEditorHtml(item);
-      slot.classList.remove('hidden');
-    }
-    return;
-  }
-
-  const cancelBtn = e.target.closest('[data-cancel-editor]');
-  if (cancelBtn) {
-    const kind = cancelBtn.dataset.cancelEditor;
-    if (kind === 'media') article?.querySelector('.media-editor-slot')?.classList.add('hidden');
-    if (kind === 'narration') article?.querySelector('.narration-editor-slot')?.classList.add('hidden');
-    if (kind === 'comment') cancelBtn.closest('.comment-editor-slot')?.classList.add('hidden');
+  if (openBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    openEditorModal({
+      mode: openBtn.dataset.openEditor,
+      id: openBtn.dataset.id,
+    });
     return;
   }
 
@@ -527,24 +559,11 @@ el.newsFeed?.addEventListener('click', async (e) => {
   const cBtn = e.target.closest('[data-c-action]');
   if (cBtn) {
     const cid = cBtn.dataset.cid;
+    const newsId = cBtn.dataset.newsId;
     const action = cBtn.dataset.cAction;
-    const box = cBtn.closest('.comments-box');
-    const newsId = box?.dataset.newsId;
-    const commentItem = cBtn.closest('.comment-item');
 
-    if (action === 'edit' && commentItem) {
-      const currentText = commentItem.querySelector('.comment-body')?.textContent || '';
-      const slot = commentItem.querySelector('.comment-editor-slot');
-      slot.innerHTML = `
-        <form class="inline-editor comment-editor-form" data-cid="${escapeHtml(cid)}">
-          <textarea name="body" rows="2" required>${escapeHtml(currentText)}</textarea>
-          <div class="inline-editor-actions">
-            <button type="button" class="btn-subtle" data-cancel-editor="comment">Batal</button>
-            <button type="submit" class="btn-primary">Simpan</button>
-          </div>
-        </form>
-      `;
-      slot.classList.remove('hidden');
+    if (action === 'edit') {
+      openEditorModal({ mode: 'comment', id: cid, newsId });
       return;
     }
 
@@ -561,88 +580,92 @@ el.newsFeed?.addEventListener('click', async (e) => {
       if (error) return alert(`Gagal ubah status komentar: ${error.message}`);
     }
 
-    if (newsId) {
-      const listEl = box.querySelector('.comments-list');
-      if (listEl) await loadCommentsForNews(newsId, listEl);
+    const box = el.newsFeed.querySelector(`.comments-box[data-news-id="${CSS.escape(newsId)}"]`);
+    const listEl = box?.querySelector('.comments-list');
+    if (listEl) await loadCommentsForNews(newsId, listEl);
+  }
+});
+
+el.editorModalForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!isSuperUserProfile(state.profile) || !state.modalContext) return;
+
+  const ctx = state.modalContext;
+  const fd = new FormData(el.editorModalForm);
+
+  if (ctx.mode === 'media') {
+    const { error } = await supabase
+      .from('news')
+      .update({
+        source_type: String(fd.get('source_type') || 'youtube'),
+        media_url: String(fd.get('media_url') || '').trim(),
+        updated_at: new Date().toISOString(),
+        updated_by: state.profile.id,
+      })
+      .eq('id', ctx.id);
+    if (error) return alert(`Gagal simpan video: ${error.message}`);
+    closeEditorModal();
+    await loadFeed();
+    return;
+  }
+
+  if (ctx.mode === 'narration') {
+    const { error } = await supabase
+      .from('news')
+      .update({
+        title: String(fd.get('title') || '').trim(),
+        category: String(fd.get('category') || 'Umum'),
+        status: String(fd.get('status') || 'published'),
+        is_pinned: fd.get('is_pinned') === 'on',
+        narration: String(fd.get('narration') || ''),
+        updated_at: new Date().toISOString(),
+        updated_by: state.profile.id,
+      })
+      .eq('id', ctx.id);
+    if (error) return alert(`Gagal simpan narasi: ${error.message}`);
+    closeEditorModal();
+    await loadFeed();
+    return;
+  }
+
+  if (ctx.mode === 'comment') {
+    const { error } = await supabase
+      .from('comments')
+      .update({
+        body: String(fd.get('body') || '').trim(),
+        status: String(fd.get('status') || 'approved'),
+        updated_at: new Date().toISOString(),
+        updated_by: state.profile.id,
+      })
+      .eq('id', ctx.id);
+    if (error) return alert(`Gagal simpan komentar: ${error.message}`);
+
+    const cached = state.commentsById.get(ctx.id);
+    const targetNewsId = ctx.newsId || cached?.news_id;
+    closeEditorModal();
+
+    if (targetNewsId) {
+      const box = el.newsFeed.querySelector(`.comments-box[data-news-id="${CSS.escape(targetNewsId)}"]`);
+      const listEl = box?.querySelector('.comments-list');
+      if (listEl) await loadCommentsForNews(targetNewsId, listEl);
     }
   }
 });
 
 el.newsFeed?.addEventListener('submit', async (e) => {
-  const form = e.target;
-  if (!form) return;
-
-  if (form.classList.contains('comment-form')) {
-    if (!state.profile) return;
-    e.preventDefault();
-    const body = form.elements.body.value.trim();
-    if (!body) return;
-    const { error } = await supabase.from('comments').insert({
-      news_id: form.closest('.comments-box').dataset.newsId,
-      user_id: state.profile.id,
-      body,
-    });
-    if (!error) {
-      form.reset();
-      alert('Komentar terkirim dan menunggu moderasi.');
-    }
-    return;
-  }
-
-  if (!isSuperUserProfile(state.profile)) return;
-
-  if (form.classList.contains('media-editor-form')) {
-    e.preventDefault();
-    const id = form.dataset.id;
-    const { error } = await supabase
-      .from('news')
-      .update({
-        source_type: form.elements.source_type.value,
-        media_url: form.elements.media_url.value.trim(),
-        updated_at: new Date().toISOString(),
-        updated_by: state.profile.id,
-      })
-      .eq('id', id);
-    if (error) return alert(`Gagal simpan video: ${error.message}`);
-    await loadFeed();
-    return;
-  }
-
-  if (form.classList.contains('narration-editor-form')) {
-    e.preventDefault();
-    const id = form.dataset.id;
-    const { error } = await supabase
-      .from('news')
-      .update({
-        title: form.elements.title.value.trim(),
-        category: form.elements.category.value,
-        status: form.elements.status.value,
-        is_pinned: Boolean(form.elements.is_pinned.checked),
-        narration: form.elements.narration.value,
-        updated_at: new Date().toISOString(),
-        updated_by: state.profile.id,
-      })
-      .eq('id', id);
-    if (error) return alert(`Gagal simpan narasi: ${error.message}`);
-    await loadFeed();
-    return;
-  }
-
-  if (form.classList.contains('comment-editor-form')) {
-    e.preventDefault();
-    const cid = form.dataset.cid;
-    const box = form.closest('.comments-box');
-    const { error } = await supabase
-      .from('comments')
-      .update({
-        body: form.elements.body.value.trim(),
-        updated_at: new Date().toISOString(),
-        updated_by: state.profile.id,
-      })
-      .eq('id', cid);
-    if (error) return alert(`Gagal simpan komentar: ${error.message}`);
-    const listEl = box?.querySelector('.comments-list');
-    if (listEl) await loadCommentsForNews(box.dataset.newsId, listEl);
+  const form = e.target.closest('.comment-form');
+  if (!form || !state.profile) return;
+  e.preventDefault();
+  const body = form.elements.body.value.trim();
+  if (!body) return;
+  const { error } = await supabase.from('comments').insert({
+    news_id: form.closest('.comments-box').dataset.newsId,
+    user_id: state.profile.id,
+    body,
+  });
+  if (!error) {
+    form.reset();
+    alert('Komentar terkirim dan menunggu moderasi.');
   }
 });
 

@@ -102,6 +102,25 @@
     </form>
   </div>
 
+  <script>
+    (function () {
+      const feed = document.getElementById('newsFeed');
+      function showFatal(msg) {
+        if (!feed) return;
+        feed.innerHTML =
+          '<div class="skeleton-card"><strong>Error JS:</strong> ' +
+          String(msg || 'Gagal memuat skrip') +
+          '</div>';
+      }
+      window.addEventListener('error', (e) => {
+        showFatal(e.message || (e.filename ? 'Gagal memuat ' + e.filename : 'Error'));
+      });
+      window.addEventListener('unhandledrejection', (e) => {
+        const reason = e.reason && (e.reason.message || String(e.reason));
+        showFatal(reason || 'Promise gagal');
+      });
+    })();
+  </script>
   <script type="module" src="./assets/js/app.js"></script>
 </body>
 </html>

@@ -1,40 +1,103 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const SUPABASE_URL = 'https://ftptfbgedkmxalaarfak.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_MXWgT8BZUywM82IkehZmiQ_LItMKjAg';
+function readConfig() {
+  const winCfg = typeof window !== 'undefined' ? window.__SUPABASE_CONFIG__ || {} : {};
+  const metaUrl =
+    typeof document !== 'undefined'
+      ? document.querySelector('meta[name="supabase-url"]')?.getAttribute('content') || ''
+      : '';
+  const metaKey =
+    typeof document !== 'undefined'
+      ? document.querySelector('meta[name="supabase-anon-key"]')?.getAttribute('content') || ''
+      : '';
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const url = String(winCfg.url || metaUrl || '').trim();
+  const anonKey = String(winCfg.anonKey || metaKey || '').trim();
 
-export async function signInWithGoogle(redirectTo = `${window.location.origin}/`) {
+  return { url, anonKey };
+}
+
+const { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY } = readConfig();
+
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+  console.warn(
+    '[supabase-client] SUPABASE_URL atau SUPABASE_ANON_KEY belum diisi. Isi <meta name="supabase-url"> dan <meta name="supabase-anon-key"> di index.html.'
+  );
+}
+
+export const supabase =
+  SUPABASE_URL && SUPABASE_ANON_KEY
+    ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+        },
+      })
+    : null;
+
+export async function signInWithGoogle(redirectTo) {
+  if (!supabase) {
+    return { data: null, error: new Error('Supabase belum dikonfigurasi.') };
+  }
+
+  const target =
+    redirectTo ||
+    (typeof window !== 'undefined' ? `${window.location.origin}/` : undefined);
+
   return supabase.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo },
+    options: { redirectTo: target },
   });
 }
 
 export async function signOut() {
-  return supabase.auth.signOut();
+  if (!supabase) return { error: null };
+  try {
+    return await supabase.auth.signOut();
+  } catch (error) {
+    console.warn('[supabase-client] signOut error:', error);
+    return { error };
+  }
 }
 
 export async function getSessionAndProfile() {
-  const {
-    data: { session },
-    error: sessionError,
-  } = await supabase.auth.getSession();
-
-  if (sessionError || !session?.user) {
+  if (!supabase) {
     return { session: null, profile: null };
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('id, email, full_name, avatar_url, role, is_banned')
-    .eq('id', session.user.id)
-    .single();
-
-  if (profileError) {
-    return { session, profile: null };
+  let session = null;
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      console.warn('[supabase-client] getSession error:', error.message);
+    }
+    session = data?.session ?? null;
+  } catch (err) {
+    console.warn('[supabase-client] getSession exception:', err);
+    return { session: null, profile: null };
   }
 
-  return { session, profile };
+  const user = session?.user;
+  if (!user) {
+    return { session: null, profile: null };
+  }
+
+  try {
+    const { data: profile, error } = await supabase
+      .from('profiles')
+      .select('id, email, full_name, avatar_url, role, is_banned')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (error) {
+      console.warn('[supabase-client] profiles query error:', error.message);
+      return { session, profile: null };
+    }
+
+    return { session, profile: profile ?? null };
+  } catch (err) {
+    console.warn('[supabase-client] profiles exception:', err);
+    return { session, profile: null };
+  }
 }

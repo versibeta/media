@@ -30,9 +30,7 @@ function resolveSupabaseConfig() {
 const { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY } = resolveSupabaseConfig();
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-  console.warn(
-    '[supabase-client] Konfigurasi Supabase kosong (url/anonKey belum tersedia).'
-  );
+  console.warn('[supabase-client] Konfigurasi Supabase kosong (url/anonKey belum tersedia).');
 }
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {

@@ -33,6 +33,66 @@ function getFrameClass(info) {
   return 'media-frame';
 }
 
+function renderIframe(container, info, title = '') {
+  const frameClass = getFrameClass(info);
+  container.innerHTML = `
+    <div class="${frameClass}">
+      <iframe
+        src="${escapeHtml(info.embedUrl)}"
+        title="${escapeHtml(title || `Pratinjau ${info.source_type}`)}"
+        loading="lazy"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+        referrerpolicy="strict-origin-when-cross-origin"
+        allowfullscreen
+      ></iframe>
+    </div>
+  `;
+}
+
+async function tryResolveTikTokInFeed(container, item, info) {
+  try {
+    const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(info.url)}`;
+    const res = await fetch(oembedUrl);
+    if (!res.ok) return false;
+    const data = await res.json();
+    const html = String(data?.html || '');
+    const match = html.match(/data-video-id="(\d+)"|video\/(\d+)/i);
+    const vid = match ? match[1] || match[2] : null;
+
+    if (vid) {
+      renderIframe(
+        container,
+        {
+          ...info,
+          source_type: 'tiktok',
+          embedUrl: `https://www.tiktok.com/player/v1/${vid}`,
+        },
+        data?.title || item?.title || 'Video TikTok'
+      );
+      return true;
+    }
+
+    if (data?.thumbnail_url) {
+      container.innerHTML = `
+        <div class="embed-fallback">
+          <img
+            src="${escapeHtml(data.thumbnail_url)}"
+            alt="${escapeHtml(data.title || item?.title || 'Pratinjau TikTok')}"
+            style="width:100%;max-height:360px;object-fit:cover;border-radius:10px;"
+            referrerpolicy="no-referrer"
+          />
+          <p class="muted">${escapeHtml(data.title || 'Video TikTok')}</p>
+          <a class="btn-subtle" href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka di TikTok</a>
+        </div>
+      `;
+      return true;
+    }
+  } catch {
+    // Abaikan error CORS/jaringan
+  }
+  return false;
+}
+
 export function renderMediaPlayer(container, item = {}) {
   if (!container) return;
 
@@ -60,21 +120,19 @@ export function renderMediaPlayer(container, item = {}) {
   }
 
   if (info.kind === 'iframe' && info.embedUrl) {
-    const frameClass = getFrameClass(info);
-    container.innerHTML = `
-      <div class="${frameClass}">
-        <iframe
-          src="${escapeHtml(info.embedUrl)}"
-          title="${escapeHtml(item?.title || `Pratinjau ${info.source_type}`)}"
-          loading="lazy"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-          referrerpolicy="strict-origin-when-cross-origin"
-          allowfullscreen
-        ></iframe>
-      </div>
-    `;
+    renderIframe(container, info, item?.title || '');
     return;
   }
 
   renderFallback(container, info);
+
+  if (info.source_type === 'tiktok') {
+    const token = `${info.url}|${item?.id || ''}`;
+    container.dataset.mediaToken = token;
+    tryResolveTikTokInFeed(container, item, info).then((ok) => {
+      if (!ok && container.dataset.mediaToken === token) {
+        renderFallback(container, info);
+      }
+    });
+  }
 }

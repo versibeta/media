@@ -410,3 +410,20 @@ body.drawer-open {
 .btn-subtle:hover {
   border-color: var(--ink);
 }
+
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#btnAddNews {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.hidden {
+  display: none !important;
+}

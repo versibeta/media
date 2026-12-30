@@ -7,7 +7,6 @@ import {
   updateSimpleComment,
   deleteSimpleComment,
 } from './comments-simple.js';
-import { registerWithEmail, renderRegisterFormHtml } from './auth-register.js';
 
 const state = {
   category: 'Semua',
@@ -67,6 +66,7 @@ let signInWithGoogle = async () => {};
 let signOut = async () => {};
 let getSessionAndProfile = async () => ({ profile: null });
 let adminController = { refreshAdmin: async () => {} };
+let registerModule = null;
 
 const EDIT_PENCIL_SVG = `
   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -123,15 +123,25 @@ function closeEditorModal() {
   if (el.editorModalFields) el.editorModalFields.innerHTML = '';
 }
 
-function openRegisterModal() {
+async function openRegisterModal() {
   if (!el.editorModal || !el.editorModalFields) return;
+  if (!registerModule) {
+    try {
+      registerModule = await import('./auth-register.js');
+    } catch (err) {
+      console.warn('auth-register.js tidak tersedia:', err);
+      return;
+    }
+  }
+  if (typeof registerModule.renderRegisterFormHtml !== 'function') return;
+
   state.previewAbort?.abort();
   state.previewAbort = null;
   state.lastResolvedMedia = null;
   state.modalContext = { mode: 'register' };
   el.editorModalTitle.textContent = 'Daftar Akun';
   el.btnSubmitEditorModal.textContent = 'Daftar';
-  el.editorModalFields.innerHTML = renderRegisterFormHtml(escapeHtml);
+  el.editorModalFields.innerHTML = registerModule.renderRegisterFormHtml(escapeHtml);
   el.btnSubmitEditorModal?.classList.add('hidden');
   setAccountMenuOpen(false);
   setDrawerOpen(false);
@@ -742,13 +752,23 @@ el.editorModal?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!supabase) return;
 
+    if (!registerModule) {
+      try {
+        registerModule = await import('./auth-register.js');
+      } catch (err) {
+        console.warn('auth-register.js tidak tersedia:', err);
+        return;
+      }
+    }
+    if (typeof registerModule.registerWithEmail !== 'function') return;
+
     const fd = new FormData(registerForm);
     const statusEl = registerForm.querySelector('#registerStatusMsg');
     const submitBtn = registerForm.querySelector('button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
     if (statusEl) statusEl.textContent = 'Mendaftarkan akun...';
 
-    const { data, error } = await registerWithEmail({
+    const { data, error } = await registerModule.registerWithEmail({
       supabase,
       fullName: fd.get('full_name'),
       email: fd.get('email'),

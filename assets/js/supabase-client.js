@@ -17,12 +17,7 @@ const SUPABASE_ANON_KEY =
   readMetaContent('supabase-anon-key') ||
   'sb_publishable_MXWgT8BZUywM82IkehZmiQ_LItMKjAg';
 
-if (
-  SUPABASE_URL.includes('PROJECT_REF') ||
-  SUPABASE_ANON_KEY === 'ANON_KEY_KAMU' ||
-  !SUPABASE_URL ||
-  !SUPABASE_ANON_KEY
-) {
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   console.warn(
     '[supabase-client] Isi SUPABASE_URL dan SUPABASE_ANON_KEY sebelum menjalankan aplikasi.'
   );

@@ -46,13 +46,7 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
     : '';
 
   if (!url) {
-    return {
-      source_type: hint || 'mp4',
-      kind: 'empty',
-      embedUrl: null,
-      url: '',
-      videoId: null,
-    };
+    return { source_type: hint || 'mp4', kind: 'empty', embedUrl: null, url: '', videoId: null };
   }
 
   const parsed = safeParseUrl(url);
@@ -73,8 +67,7 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
   }
 
   const drivePathMatch = url.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i);
-  const driveQueryMatch = parsed?.searchParams.get('id');
-  const driveId = drivePathMatch?.[1] || (host.includes('drive.google.com') ? driveQueryMatch : null);
+  const driveId = drivePathMatch?.[1] || (host.includes('drive.google.com') ? parsed?.searchParams.get('id') : null);
   if (driveId) {
     return {
       source_type: 'drive',
@@ -86,13 +79,7 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
   }
 
   if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(parsed?.pathname || url)) {
-    return {
-      source_type: 'mp4',
-      kind: 'video',
-      embedUrl: url,
-      url,
-      videoId: null,
-    };
+    return { source_type: 'mp4', kind: 'video', embedUrl: url, url, videoId: null };
   }
 
   if (/(?:^|\.)tiktok\.com$\vert{}^(?:vm\vert{}vt)\.tiktok\.com$/i.test(host)) {
@@ -133,28 +120,20 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
     };
   }
 
-  return {
-    source_type: hint || 'mp4',
-    kind: 'link',
-    embedUrl: null,
-    url,
-    videoId: null,
-  };
+  return { source_type: hint || 'mp4', kind: 'link', embedUrl: null, url, videoId: null };
 }
 
 export async function resolveMediaSource(rawUrl = '', signal = null, preferredType = '') {
   const base = detectMediaSource(rawUrl, preferredType);
-  if (base.source_type !== 'tiktok' || base.videoId || !base.url) {
-    return base;
-  }
+  if (base.source_type !== 'tiktok' || base.videoId || !base.url) return base;
 
-  try {
-    const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(base.url)}`;
-    const res = await fetch(oembedUrl, { signal });
-    if (res.ok) {
+  for (const fetcher of [
+    async () => {
+      const res = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(base.url)}`, { signal });
+      if (!res.ok) return null;
       const data = await res.json();
-      const htmlMatch = String(data?.html || '').match(/data-video-id="(\d+)"|video\/(\d+)/i);
-      const vid = htmlMatch ? (htmlMatch[1] || htmlMatch[2]) : null;
+      const match = String(data?.html || '').match(/data-video-id="(\d+)"|video\/(\d+)/i);
+      const vid = match ? (match[1] || match[2]) : null;
       if (vid) {
         return {
           ...base,
@@ -166,41 +145,34 @@ export async function resolveMediaSource(rawUrl = '', signal = null, preferredTy
           thumbnail: data?.thumbnail_url || '',
         };
       }
-      if (data?.thumbnail_url) {
-        return {
-          ...base,
-          kind: 'card',
-          title: data?.title || '',
-          author: data?.author_name || '',
-          thumbnail: data?.thumbnail_url || '',
-        };
-      }
-    }
-  } catch {
-    // Abaikan error CORS / jaringan
-  }
-
-  try {
-    const apiUrl = `https://www.tikwm.com/api/?url=${encodeURIComponent(base.url)}`;
-    const res = await fetch(apiUrl, { signal });
-    if (res.ok) {
-      const json = await res.json();
-      const info = json?.data;
+      return data?.thumbnail_url
+        ? { ...base, kind: 'card', title: data?.title || '', author: data?.author_name || '', thumbnail: data.thumbnail_url }
+        : null;
+    },
+    async () => {
+      const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(base.url)}`, { signal });
+      if (!res.ok) return null;
+      const info = (await res.json())?.data;
       const vid = info?.id ? String(info.id) : null;
-      if (vid) {
-        return {
-          ...base,
-          kind: 'iframe',
-          videoId: vid,
-          embedUrl: `https://www.tiktok.com/player/v1/${vid}`,
-          title: info?.title || '',
-          author: info?.author?.nickname || info?.author?.unique_id || '',
-          thumbnail: info?.cover || '',
-        };
-      }
+      return vid
+        ? {
+            ...base,
+            kind: 'iframe',
+            videoId: vid,
+            embedUrl: `https://www.tiktok.com/player/v1/${vid}`,
+            title: info?.title || '',
+            author: info?.author?.nickname || info?.author?.unique_id || '',
+            thumbnail: info?.cover || '',
+          }
+        : null;
+    },
+  ]) {
+    try {
+      const resolved = await fetcher();
+      if (resolved) return resolved;
+    } catch {
+      // Lanjut fallback berikutnya
     }
-  } catch {
-    // Tetap kembalikan kartu tautan aman
   }
 
   return base;
@@ -210,38 +182,22 @@ export function renderMediaPreview(previewEl, info, escapeHtml) {
   if (!previewEl) return;
 
   if (!info || info.kind === 'empty') {
-    previewEl.innerHTML = `
-      <div class="preview-meta">
-        <span>Tempel tautan atau teks share video (YouTube, TikTok, Facebook, Instagram, Drive, MP4).</span>
-      </div>
-    `;
+    previewEl.innerHTML = `<div class="preview-meta"><span>Tempel tautan atau teks share video.</span></div>`;
     return;
   }
 
   if (info.kind === 'video' && info.embedUrl) {
     previewEl.innerHTML = `
       <video src="${escapeHtml(info.embedUrl)}" controls playsinline preload="metadata"></video>
-      <div class="preview-meta">
-        <span>Terdeteksi: <strong>${escapeHtml(info.source_type.toUpperCase())}</strong></span>
-        <a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a>
-      </div>
+      <div class="preview-meta"><span><strong>${escapeHtml(info.source_type.toUpperCase())}</strong></span><a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a></div>
     `;
     return;
   }
 
   if (info.kind === 'iframe' && info.embedUrl) {
     previewEl.innerHTML = `
-      <iframe
-        src="${escapeHtml(info.embedUrl)}"
-        loading="lazy"
-        allow="encrypted-media; picture-in-picture; fullscreen"
-        referrerpolicy="strict-origin-when-cross-origin"
-        allowfullscreen
-      ></iframe>
-      <div class="preview-meta">
-        <span>Terdeteksi: <strong>${escapeHtml(info.source_type.toUpperCase())}</strong>${info.author ? ` • ${escapeHtml(info.author)}` : ''}</span>
-        <a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a>
-      </div>
+      <iframe src="${escapeHtml(info.embedUrl)}" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      <div class="preview-meta"><span><strong>${escapeHtml(info.source_type.toUpperCase())}</strong>${info.author ? ` • ${escapeHtml(info.author)}` : ''}</span><a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a></div>
     `;
     return;
   }
@@ -249,18 +205,12 @@ export function renderMediaPreview(previewEl, info, escapeHtml) {
   if (info.kind === 'card' && info.thumbnail) {
     previewEl.innerHTML = `
       <img src="${escapeHtml(info.thumbnail)}" alt="${escapeHtml(info.title || 'Pratinjau Media')}" style="width:100%;aspect-ratio:16/9;object-fit:cover;display:block;" referrerpolicy="no-referrer" />
-      <div class="preview-meta">
-        <span><strong>${escapeHtml(info.source_type.toUpperCase())}</strong>${info.title ? ` — ${escapeHtml(info.title)}` : ''}</span>
-        <a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a>
-      </div>
+      <div class="preview-meta"><span><strong>${escapeHtml(info.source_type.toUpperCase())}</strong>${info.title ? ` — ${escapeHtml(info.title)}` : ''}</span><a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a></div>
     `;
     return;
   }
 
   previewEl.innerHTML = `
-    <div class="preview-meta">
-      <span>Terdeteksi: <strong>${escapeHtml(info.source_type.toUpperCase())}</strong> (short link / embed dibatasi, tetap bisa di-Save)</span>
-      <a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a>
-    </div>
+    <div class="preview-meta"><span><strong>${escapeHtml(info.source_type.toUpperCase())}</strong> (short link / embed dibatasi, tetap bisa di-Save)</span><a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a></div>
   `;
 }

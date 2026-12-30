@@ -1,87 +1,546 @@
-<!doctype html>
-<html lang="id">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>media.fixweb.id — Dispatch Video &amp; Narasi</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./assets/css/media-renderer.css" />
-  <link rel="stylesheet" href="./assets/css/app.css" />
-</head>
-<body>
-  <header class="site-header">
-    <div class="header-inner">
-      <div class="header-left">
-        <button id="btnDrawerToggle" class="icon-btn" type="button" aria-label="Buka menu navigasi" aria-expanded="false" aria-controls="sideDrawer">
-          <span aria-hidden="true">☰</span>
-        </button>
-        <a class="brand" href="./">media.fixweb.id</a>
+import { supabase, signInWithGoogle, signOut, getSessionAndProfile } from './supabase-client.js';
+import { renderMediaPlayer } from './media-renderer.js';
+import { mountAdminPanel } from './admin-panel.js';
+
+const state = {
+  category: 'Semua',
+  categories: ['Umum', 'Liputan', 'Singkat', 'Arsip'],
+  commentsEnabled: true,
+  profile: null,
+};
+
+const el = {
+  btnDrawerToggle: document.getElementById('btnDrawerToggle'),
+  btnDrawerClose: document.getElementById('btnDrawerClose'),
+  drawerBackdrop: document.getElementById('drawerBackdrop'),
+  sideDrawer: document.getElementById('sideDrawer'),
+  drawerCategories: document.getElementById('drawerCategories'),
+  drawerAdminSection: document.getElementById('drawerAdminSection'),
+  btnDrawerAdmin: document.getElementById('btnDrawerAdmin'),
+
+  btnAccountToggle: document.getElementById('btnAccountToggle'),
+  accountDropdown: document.getElementById('accountDropdown'),
+  accountIconLogin: document.getElementById('accountIconLogin'),
+  accountAvatarWrap: document.getElementById('accountAvatarWrap'),
+  accountAvatarImg: document.getElementById('accountAvatarImg'),
+  accountAvatarFallback: document.getElementById('accountAvatarFallback'),
+  accountRoleBadge: document.getElementById('accountRoleBadge'),
+  accountName: document.getElementById('accountName'),
+  accountSub: document.getElementById('accountSub'),
+  menuActionLogin: document.getElementById('menuActionLogin'),
+  menuActionProfile: document.getElementById('menuActionProfile'),
+  menuActionAdmin: document.getElementById('menuActionAdmin'),
+  menuActionLogout: document.getElementById('menuActionLogout'),
+
+  profileModal: document.getElementById('profileModal'),
+  profileContent: document.getElementById('profileContent'),
+  btnCloseProfile: document.getElementById('btnCloseProfile'),
+  adminPanel: document.getElementById('adminPanel'),
+  newsFeed: document.getElementById('newsFeed'),
+};
+
+const adminController = mountAdminPanel(el.adminPanel, {
+  getProfile: () => state.profile,
+  onDataChanged: loadFeed,
+});
+
+function escapeHtml(value = '') {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isSuperUserProfile(profile) {
+  return Boolean(
+    profile &&
+      !profile.is_banned &&
+      (profile.role === 'super_user' || profile.role === 'admin')
+  );
+}
+
+function setDrawerOpen(open) {
+  el.sideDrawer?.classList.toggle('open', open);
+  el.drawerBackdrop?.classList.toggle('hidden', !open);
+  el.btnDrawerToggle?.setAttribute('aria-expanded', String(open));
+  document.body.classList.toggle('drawer-open', open);
+}
+
+function setAccountMenuOpen(open) {
+  el.accountDropdown?.classList.toggle('hidden', !open);
+  el.btnAccountToggle?.setAttribute('aria-expanded', String(open));
+}
+
+function getInitials(profile) {
+  const src = (profile?.full_name || profile?.email || 'U').trim();
+  const parts = src.split(/\s+/);
+  return parts.length > 1
+    ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+    : src.slice(0, 2).toUpperCase();
+}
+
+function renderDrawerCategories() {
+  if (!el.drawerCategories) return;
+  el.drawerCategories.innerHTML = ['Semua', ...state.categories]
+    .map(
+      (cat) =>
+        `<button type="button" class="drawer-link ${state.category === cat ? 'active' : ''}" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`
+    )
+    .join('');
+}
+
+async function loadSettings() {
+  try {
+    const { data, error } = await supabase.from('site_settings').select('key, value');
+    if (error) {
+      console.warn('Gagal memuat site_settings:', error.message);
+    } else {
+      for (const row of data || []) {
+        if (row.key === 'categories' && Array.isArray(row.value)) state.categories = row.value;
+        if (row.key === 'comments_enabled') state.commentsEnabled = Boolean(row.value);
+      }
+    }
+  } catch (err) {
+    console.warn('Error site_settings:', err);
+  }
+  renderDrawerCategories();
+}
+
+async function syncAuthUI() {
+  let session = null;
+  let profile = null;
+
+  try {
+    const { data } = await supabase.auth.getSession();
+    session = data?.session ?? null;
+  } catch (err) {
+    console.warn('Gagal mengambil session:', err);
+  }
+
+  try {
+    const res = await getSessionAndProfile();
+    profile = res?.profile ?? null;
+  } catch (err) {
+    console.warn('Gagal mengambil profile:', err);
+  }
+
+  const user = session?.user ?? null;
+  const effectiveProfile = profile || (user
+    ? {
+        id: user.id,
+        email: user.email,
+        full_name: user.user_metadata?.full_name || user.user_metadata?.name || user.email,
+        avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || '',
+        role: 'viewer',
+        is_banned: false,
+      }
+    : null);
+
+  state.profile = effectiveProfile;
+  const loggedIn = Boolean(user || profile);
+  const isSuper = isSuperUserProfile(effectiveProfile);
+
+  el.accountIconLogin?.classList.toggle('hidden', loggedIn);
+  el.accountAvatarWrap?.classList.toggle('hidden', !loggedIn);
+  if (el.accountRoleBadge) {
+    el.accountRoleBadge.textContent = effectiveProfile?.role === 'super_user' ? 'Super User' : 'Admin';
+    el.accountRoleBadge.classList.toggle('hidden', !isSuper);
+  }
+
+  if (el.menuActionLogin) el.menuActionLogin.classList.toggle('hidden', loggedIn);
+  if (el.menuActionProfile) el.menuActionProfile.disabled = !loggedIn;
+  if (el.menuActionAdmin) el.menuActionAdmin.classList.toggle('hidden', !isSuper);
+  if (el.menuActionLogout) el.menuActionLogout.classList.toggle('hidden', !loggedIn);
+  if (el.drawerAdminSection) el.drawerAdminSection.classList.toggle('hidden', !isSuper);
+
+  if (loggedIn && effectiveProfile) {
+    const displayName = effectiveProfile.full_name || effectiveProfile.email || 'Pengguna';
+    const roleLabel = effectiveProfile.role || 'viewer';
+    if (el.accountName) el.accountName.textContent = displayName;
+    if (el.accountSub) el.accountSub.textContent = `${effectiveProfile.email || ''} • ${roleLabel}`;
+    if (el.accountAvatarFallback) el.accountAvatarFallback.textContent = getInitials(effectiveProfile);
+
+    if (effectiveProfile.avatar_url && el.accountAvatarImg) {
+      el.accountAvatarImg.src = effectiveProfile.avatar_url;
+      el.accountAvatarImg.alt = displayName;
+      el.accountAvatarImg.classList.remove('hidden');
+      el.accountAvatarFallback?.classList.add('hidden');
+    } else {
+      el.accountAvatarImg?.classList.add('hidden');
+      el.accountAvatarFallback?.classList.remove('hidden');
+    }
+
+    if (el.profileContent) {
+      el.profileContent.innerHTML = `
+        <div><strong>Nama:</strong> ${escapeHtml(displayName)}</div>
+        <div><strong>Email:</strong> ${escapeHtml(effectiveProfile.email || '-')}</div>
+        <div><strong>Peran:</strong> ${escapeHtml(roleLabel)}</div>
+      `;
+    }
+  } else {
+    if (el.accountName) el.accountName.textContent = 'Tamu';
+    if (el.accountSub) el.accountSub.textContent = 'Belum masuk';
+    el.accountAvatarImg?.classList.add('hidden');
+    el.accountAvatarFallback?.classList.remove('hidden');
+    el.profileModal?.classList.add('hidden');
+    if (el.profileContent) el.profileContent.textContent = 'Silakan masuk untuk melihat profil.';
+  }
+
+  if (!isSuper) {
+    el.adminPanel?.classList.add('hidden');
+  } else if (el.adminPanel && !el.adminPanel.classList.contains('hidden')) {
+    await adminController.refreshAdmin();
+  }
+}
+
+async function loadFeed() {
+  if (!el.newsFeed) return;
+  const isSuper = isSuperUserProfile(state.profile);
+
+  let q = supabase
+    .from('news')
+    .select('*')
+    .order('is_pinned', { ascending: false })
+    .order('published_at', { ascending: false, nullsLast: true });
+
+  if (!isSuper) {
+    q = q.eq('status', 'published');
+  }
+  if (state.category !== 'Semua') {
+    q = q.eq('category', state.category);
+  }
+
+  const { data: items, error } = await q;
+  if (error) {
+    el.newsFeed.innerHTML = `<p>Gagal memuat berita: ${escapeHtml(error.message)}</p>`;
+    return;
+  }
+
+  if (!items?.length) {
+    el.newsFeed.innerHTML = `<p class="muted">Belum ada berita terbit untuk kategori ini.</p>`;
+    return;
+  }
+
+  el.newsFeed.innerHTML = '';
+  for (const item of items) {
+    const article = document.createElement('article');
+    article.className = 'news-card';
+    article.innerHTML = `
+      <div class="player-slot"></div>
+      <div class="meta">
+        ${item.is_pinned ? '<span class="badge-pin">UTAMA</span>' : ''}
+        ${isSuper && item.status !== 'published' ? `<span class="badge-pin">${escapeHtml(item.status)}</span>` : ''}
+        <span>${escapeHtml(item.category || 'Umum')}</span>
+        <span>•</span>
+        <span>${escapeHtml(String(item.source_type || 'mp4').toUpperCase())}</span>
       </div>
-
-      <div class="account-wrap">
-        <button id="btnAccountToggle" class="account-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="accountDropdown" aria-label="Menu akun">
-          <span id="accountIconLogin" class="account-signin-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="8" r="4"></circle>
-              <path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6"></path>
-            </svg>
-          </span>
-          <span id="accountAvatarWrap" class="account-avatar-wrap hidden">
-            <img id="accountAvatarImg" class="account-avatar hidden" alt="" referrerpolicy="no-referrer" />
-            <span id="accountAvatarFallback" class="account-avatar account-avatar-fallback">U</span>
-          </span>
-          <span id="accountRoleBadge" class="role-badge hidden">Super User</span>
-        </button>
-
-        <div id="accountDropdown" class="dropdown-menu hidden" role="menu">
-          <div class="dropdown-meta">
-            <div id="accountName" class="dropdown-title">Tamu</div>
-            <div id="accountSub" class="dropdown-sub">Belum masuk</div>
-          </div>
-          <div class="dropdown-sep"></div>
-          <button id="menuActionLogin" class="dropdown-item" type="button" role="menuitem">Masuk</button>
-          <button id="menuActionProfile" class="dropdown-item" type="button" role="menuitem">Profil</button>
-          <button id="menuActionAdmin" class="dropdown-item hidden" type="button" role="menuitem">Redaksi</button>
-          <button id="menuActionLogout" class="dropdown-item dropdown-danger hidden" type="button" role="menuitem">Keluar</button>
-        </div>
+      <h2>${escapeHtml(item.title || '')}</h2>
+      <div class="narration">${escapeHtml(item.narration || '')}</div>
+      ${
+        isSuper
+          ? `<div class="card-actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+               <button type="button" class="btn-subtle" data-action="edit-news" data-id="${escapeHtml(item.id)}">Edit Berita &amp; Media</button>
+               <button type="button" class="btn-subtle" data-action="delete-news" data-id="${escapeHtml(item.id)}">Hapus Berita</button>
+             </div>`
+          : ''
+      }
+      <div class="comments-box" data-news-id="${escapeHtml(item.id)}">
+        <strong>Komentar</strong>
+        <div class="comments-list">Memuat komentar...</div>
+        ${
+          state.commentsEnabled && state.profile && !state.profile.is_banned
+            ? `<form class="comment-form">
+                 <input name="body" placeholder="Tulis komentar..." required />
+                 <button type="submit" class="btn-primary">Kirim</button>
+               </form>`
+            : `<p class="comment-note">${
+                state.commentsEnabled ? 'Login Google untuk mengirim komentar.' : 'Komentar sedang ditutup.'
+              }</p>`
+        }
       </div>
-    </div>
-  </header>
+    `;
+    el.newsFeed.appendChild(article);
 
-  <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
-  <aside id="sideDrawer" class="side-drawer" aria-label="Menu navigasi">
-    <div class="drawer-head">
-      <strong>Navigasi</strong>
-      <button id="btnDrawerClose" class="icon-btn" type="button" aria-label="Tutup menu">✕</button>
-    </div>
-    <div class="drawer-section">
-      <div class="drawer-label">Kategori</div>
-      <nav id="drawerCategories" class="drawer-nav"></nav>
-    </div>
-    <div id="drawerAdminSection" class="drawer-section hidden">
-      <div class="drawer-label">Pengelola</div>
-      <button id="btnDrawerAdmin" class="drawer-link" type="button">Panel Redaksi</button>
-    </div>
-  </aside>
+    const playerSlot = article.querySelector('.player-slot');
+    if (playerSlot) renderMediaPlayer(playerSlot, item);
 
-  <main class="main-layout">
-    <section id="profileModal" class="profile-card hidden" aria-label="Profil pengguna">
-      <div class="profile-head">
-        <h2>Profil Akun</h2>
-        <button id="btnCloseProfile" class="btn-subtle" type="button">Tutup</button>
-      </div>
-      <div id="profileContent" class="muted">Silakan masuk untuk melihat profil.</div>
-    </section>
+    const commentsList = article.querySelector('.comments-list');
+    if (commentsList) loadCommentsForNews(item.id, commentsList);
+  }
+}
 
-    <section id="adminPanel" class="admin-panel hidden" aria-label="Panel Redaksi Super User"></section>
+async function loadCommentsForNews(newsId, targetEl) {
+  const isSuper = isSuperUserProfile(state.profile);
 
-    <section id="newsFeed" class="feed" aria-live="polite">
-      <div class="skeleton-card">Memuat edisi berita...</div>
-    </section>
-  </main>
+  try {
+    let q = supabase
+      .from('comments')
+      .select('id, body, status, profiles(full_name)')
+      .eq('news_id', newsId)
+      .order('created_at', { ascending: false });
 
-  <script type="module" src="./assets/js/app.js"></script>
-</body>
-</html>
+    if (!isSuper) {
+      q = q.eq('status', 'approved');
+    }
+
+    let { data, error } = await q;
+
+    if (error) {
+      let fallbackQ = supabase
+        .from('comments')
+        .select('id, body, status')
+        .eq('news_id', newsId)
+        .order('created_at', { ascending: false });
+      if (!isSuper) fallbackQ = fallbackQ.eq('status', 'approved');
+      const fallback = await fallbackQ;
+      data = fallback.data;
+    }
+
+    targetEl.innerHTML = data?.length
+      ? data
+          .map((c) => {
+            const statusTag =
+              isSuper && c.status !== 'approved'
+                ? ` <span class="badge-pin">${escapeHtml(c.status)}</span>`
+                : '';
+            const controls = isSuper
+              ? `<div class="comment-actions" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+                   <button type="button" class="btn-subtle" data-c-action="edit" data-cid="${escapeHtml(c.id)}">Edit</button>
+                   <button type="button" class="btn-subtle" data-c-action="toggle-status" data-cid="${escapeHtml(c.id)}" data-status="${escapeHtml(c.status || 'approved')}">
+                     ${c.status === 'approved' ? 'Sembunyikan' : 'Setujui'}
+                   </button>
+                   <button type="button" class="btn-subtle" data-c-action="delete" data-cid="${escapeHtml(c.id)}">Hapus</button>
+                 </div>`
+              : '';
+            return `<div class="comment-item">
+              <strong>${escapeHtml(c.profiles?.full_name || 'Pembaca')}:</strong>${statusTag}
+              <span class="comment-body">${escapeHtml(c.body)}</span>
+              ${controls}
+            </div>`;
+          })
+          .join('')
+      : `<p class="comment-note">Belum ada komentar disetujui.</p>`;
+  } catch {
+    targetEl.innerHTML = `<p class="comment-note">Komentar belum dapat dimuat.</p>`;
+  }
+}
+
+el.btnDrawerToggle?.addEventListener('click', () => {
+  setAccountMenuOpen(false);
+  setDrawerOpen(true);
+});
+el.btnDrawerClose?.addEventListener('click', () => setDrawerOpen(false));
+el.drawerBackdrop?.addEventListener('click', () => setDrawerOpen(false));
+
+el.drawerCategories?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-cat]');
+  if (!btn) return;
+  state.category = btn.dataset.cat;
+  renderDrawerCategories();
+  setDrawerOpen(false);
+  await loadFeed();
+});
+
+el.btnDrawerAdmin?.addEventListener('click', async () => {
+  setDrawerOpen(false);
+  el.profileModal?.classList.add('hidden');
+  el.adminPanel?.classList.remove('hidden');
+  await adminController.refreshAdmin();
+});
+
+el.btnAccountToggle?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setDrawerOpen(false);
+  setAccountMenuOpen(el.accountDropdown?.classList.contains('hidden'));
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.account-wrap')) setAccountMenuOpen(false);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    setDrawerOpen(false);
+    setAccountMenuOpen(false);
+  }
+});
+
+el.menuActionLogin?.addEventListener('click', () => {
+  setAccountMenuOpen(false);
+  signInWithGoogle(`${window.location.origin}/`);
+});
+
+el.menuActionProfile?.addEventListener('click', () => {
+  if (!state.profile) return;
+  setAccountMenuOpen(false);
+  el.adminPanel?.classList.add('hidden');
+  el.profileModal?.classList.toggle('hidden');
+});
+
+el.btnCloseProfile?.addEventListener('click', () => el.profileModal?.classList.add('hidden'));
+
+el.menuActionAdmin?.addEventListener('click', async () => {
+  setAccountMenuOpen(false);
+  el.profileModal?.classList.add('hidden');
+  el.adminPanel?.classList.toggle('hidden');
+  if (el.adminPanel && !el.adminPanel.classList.contains('hidden')) {
+    await adminController.refreshAdmin();
+  }
+});
+
+el.menuActionLogout?.addEventListener('click', async () => {
+  setAccountMenuOpen(false);
+  await signOut();
+  await syncAuthUI();
+  await loadFeed();
+});
+
+el.accountAvatarImg?.addEventListener('error', () => {
+  el.accountAvatarImg.classList.add('hidden');
+  el.accountAvatarFallback?.classList.remove('hidden');
+});
+
+el.newsFeed?.addEventListener('click', async (e) => {
+  if (!isSuperUserProfile(state.profile)) return;
+
+  const newsBtn = e.target.closest('[data-action]');
+  if (newsBtn) {
+    const id = newsBtn.dataset.id;
+    const action = newsBtn.dataset.action;
+
+    if (action === 'delete-news') {
+      if (!confirm('Hapus berita ini secara permanen?')) return;
+      const { error } = await supabase.from('news').delete().eq('id', id);
+      if (error) return alert(`Gagal hapus berita: ${error.message}`);
+      await loadFeed();
+      return;
+    }
+
+    if (action === 'edit-news') {
+      const { data: item, error } = await supabase.from('news').select('*').eq('id', id).single();
+      if (error || !item) return alert('Gagal memuat data berita.');
+
+      const title = prompt('Judul berita:', item.title || '');
+      if (title === null) return;
+      const category = prompt('Kategori:', item.category || 'Umum');
+      if (category === null) return;
+      const source_type = prompt(
+        'Tipe media (youtube/drive/tiktok/instagram/facebook/mp4):',
+        item.source_type || 'youtube'
+      );
+      if (source_type === null) return;
+      const media_url = prompt('URL video / media:', item.media_url || '');
+      if (media_url === null) return;
+      const narration = prompt('Narasi berita:', item.narration || '');
+      if (narration === null) return;
+      const status = prompt('Status (published / draft):', item.status || 'published');
+      if (status === null) return;
+      const is_pinned = confirm('Sematkan sebagai berita UTAMA (pin)?');
+
+      const { error: updErr } = await supabase
+        .from('news')
+        .update({
+          title: title.trim(),
+          category: category.trim(),
+          source_type: source_type.trim(),
+          media_url: media_url.trim(),
+          narration,
+          status: status.trim(),
+          is_pinned,
+          updated_at: new Date().toISOString(),
+          updated_by: state.profile.id,
+        })
+        .eq('id', id);
+
+      if (updErr) return alert(`Gagal update berita: ${updErr.message}`);
+      await loadFeed();
+      return;
+    }
+  }
+
+  const cBtn = e.target.closest('[data-c-action]');
+  if (cBtn) {
+    const cid = cBtn.dataset.cid;
+    const action = cBtn.dataset.cAction;
+    const box = cBtn.closest('.comments-box');
+    const newsId = box?.dataset.newsId;
+
+    if (action === 'delete') {
+      if (!confirm('Hapus komentar ini?')) return;
+      const { error } = await supabase.from('comments').delete().eq('id', cid);
+      if (error) return alert(`Gagal hapus komentar: ${error.message}`);
+    } else if (action === 'toggle-status') {
+      const nextStatus = cBtn.dataset.status === 'approved' ? 'hidden' : 'approved';
+      const { error } = await supabase
+        .from('comments')
+        .update({
+          status: nextStatus,
+          updated_at: new Date().toISOString(),
+          updated_by: state.profile.id,
+        })
+        .eq('id', cid);
+      if (error) return alert(`Gagal ubah status komentar: ${error.message}`);
+    } else if (action === 'edit') {
+      const currentText = cBtn.closest('.comment-item')?.querySelector('.comment-body')?.textContent || '';
+      const nextBody = prompt('Edit komentar:', currentText);
+      if (nextBody === null) return;
+      const { error } = await supabase
+        .from('comments')
+        .update({
+          body: nextBody.trim(),
+          updated_at: new Date().toISOString(),
+          updated_by: state.profile.id,
+        })
+        .eq('id', cid);
+      if (error) return alert(`Gagal edit komentar: ${error.message}`);
+    }
+
+    if (newsId) {
+      const listEl = box.querySelector('.comments-list');
+      if (listEl) await loadCommentsForNews(newsId, listEl);
+    }
+  }
+});
+
+el.newsFeed?.addEventListener('submit', async (e) => {
+  const form = e.target.closest('.comment-form');
+  if (!form || !state.profile) return;
+  e.preventDefault();
+  const body = form.elements.body.value.trim();
+  if (!body) return;
+  const { error } = await supabase.from('comments').insert({
+    news_id: form.closest('.comments-box').dataset.newsId,
+    user_id: state.profile.id,
+    body,
+  });
+  if (!error) {
+    form.reset();
+    alert('Komentar terkirim dan menunggu moderasi.');
+  }
+});
+
+supabase.auth.onAuthStateChange(async () => {
+  try {
+    await syncAuthUI();
+    await loadFeed();
+  } catch (err) {
+    console.error('onAuthStateChange error:', err);
+  }
+});
+
+async function initApp() {
+  await loadSettings();
+  await syncAuthUI();
+  try {
+    await loadFeed();
+  } catch (err) {
+    console.error('loadFeed error:', err);
+    if (el.newsFeed) {
+      el.newsFeed.innerHTML = `<p>Gagal memuat berita: ${escapeHtml(err?.message || 'kesalahan jaringan')}</p>`;
+    }
+  }
+}
+
+initApp();

@@ -1,131 +1,131 @@
 <!doctype html>
 <html lang="id">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="supabase-url" content="https://ftptfbgedkmxalaarfak.supabase.co" />
-  <meta name="supabase-anon-key" content="sb_publishable_MXWgT8BZUywM82IkehZmiQ_LItMKjAg" />
-  <title>media.fixweb.id — Dispatch Video &amp; Narasi</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./assets/css/media-renderer.css" />
-  <link rel="stylesheet" href="./assets/css/app.css" />
-  <link rel="stylesheet" href="./assets/css/editor-modal.css" />
-</head>
-<body>
-  <header class="site-header">
-    <div class="header-inner">
-      <div class="header-left">
-        <button id="btnDrawerToggle" class="icon-btn" type="button" aria-label="Buka menu navigasi" aria-expanded="false" aria-controls="sideDrawer">
-          <span aria-hidden="true">☰</span>
-        </button>
-        <button id="btnAddNews" class="icon-btn hidden" type="button" title="Tambah berita" aria-label="Tambah berita">
-          <span aria-hidden="true">+</span>
-        </button>
-        <a class="brand" href="./">media.fixweb.id</a>
-      </div>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Portal Berita</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./assets/css/media-renderer.css" />
+    <link rel="stylesheet" href="./assets/css/app.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="header-inner">
+        <div class="header-left">
+          <button
+            id="btnDrawerToggle"
+            type="button"
+            class="icon-btn"
+            aria-label="Buka menu kategori"
+            aria-expanded="false"
+          >
+            ☰
+          </button>
+          <a href="./" class="brand">Portal Berita</a>
+        </div>
 
-      <div class="account-wrap">
-        <button id="btnAccountToggle" class="account-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="accountDropdown" aria-label="Menu akun">
-          <span id="accountIconLogin" class="account-signin-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="8" r="4"></circle>
-              <path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6"></path>
-            </svg>
-          </span>
-          <span id="accountAvatarWrap" class="account-avatar-wrap hidden">
-            <img id="accountAvatarImg" class="account-avatar hidden" alt="" referrerpolicy="no-referrer" />
-            <span id="accountAvatarFallback" class="account-avatar account-avatar-fallback">U</span>
-          </span>
-          <span id="accountRoleBadge" class="role-icon-badge hidden" title="Super User" aria-label="Super User">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-              <path d="M12 2 14.9 8.2 21.7 9l-5 4.7L18 20.5 12 17.2 6 20.5l1.3-6.8-5-4.7 6.8-.8L12 2Z"></path>
-            </svg>
-          </span>
-        </button>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button
+            id="btnAddNews"
+            type="button"
+            class="icon-btn hidden"
+            title="Tambah berita"
+            aria-label="Tambah berita"
+          >
+            +
+          </button>
 
-        <div id="accountDropdown" class="dropdown-menu hidden" role="menu">
-          <div class="dropdown-meta">
-            <div id="accountName" class="dropdown-title">Tamu</div>
-            <div id="accountSub" class="dropdown-sub">Belum masuk</div>
+          <div class="account-wrap">
+            <button
+              id="btnAccountToggle"
+              type="button"
+              class="account-trigger"
+              aria-label="Menu akun"
+              aria-expanded="false"
+            >
+              <span id="accountIconLogin" class="account-signin-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M20 21a8 8 0 0 0-16 0" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+              </span>
+              <span id="accountAvatarWrap" class="account-avatar-wrap hidden">
+                <img id="accountAvatarImg" class="account-avatar hidden" alt="" />
+                <span id="accountAvatarFallback" class="account-avatar-fallback">U</span>
+              </span>
+              <span id="accountRoleBadge" class="role-icon-badge hidden" title="Redaksi">★</span>
+            </button>
+
+            <div id="accountDropdown" class="dropdown-menu hidden" role="menu">
+              <div class="dropdown-meta">
+                <div id="accountName" class="dropdown-title">Tamu</div>
+                <div id="accountSub" class="dropdown-sub">Belum masuk</div>
+              </div>
+              <div class="dropdown-sep"></div>
+              <button id="menuActionLogin" type="button" class="dropdown-item">Masuk dengan Google</button>
+              <button id="menuActionRegister" type="button" class="dropdown-item hidden">Daftar Akun</button>
+              <button id="menuActionProfile" type="button" class="dropdown-item" disabled>Profil</button>
+              <button id="menuActionAdmin" type="button" class="dropdown-item hidden">Panel Redaksi</button>
+              <div class="dropdown-sep"></div>
+              <button id="menuActionLogout" type="button" class="dropdown-item dropdown-danger hidden">Keluar</button>
+            </div>
           </div>
-          <div class="dropdown-sep"></div>
-          <button id="menuActionLogin" class="dropdown-item" type="button" role="menuitem">Masuk</button>
-          <button id="menuActionProfile" class="dropdown-item" type="button" role="menuitem">Profil</button>
-          <button id="menuActionAdmin" class="dropdown-item hidden" type="button" role="menuitem">Redaksi</button>
-          <button id="menuActionLogout" class="dropdown-item dropdown-danger hidden" type="button" role="menuitem">Keluar</button>
         </div>
       </div>
-    </div>
-  </header>
+    </header>
 
-  <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
-  <aside id="sideDrawer" class="side-drawer" aria-label="Menu navigasi">
-    <div class="drawer-head">
-      <strong>Navigasi</strong>
-      <button id="btnDrawerClose" class="icon-btn" type="button" aria-label="Tutup menu">✕</button>
-    </div>
-    <div class="drawer-section">
-      <div class="drawer-label">Kategori</div>
-      <nav id="drawerCategories" class="drawer-nav"></nav>
-    </div>
-    <div id="drawerAdminSection" class="drawer-section hidden">
-      <div class="drawer-label">Pengelola</div>
-      <button id="btnDrawerAdmin" class="drawer-link" type="button">Panel Redaksi</button>
-    </div>
-  </aside>
+    <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+    <aside id="sideDrawer" class="side-drawer" aria-label="Navigasi kategori">
+      <div class="drawer-head">
+        <strong>Kategori</strong>
+        <button id="btnDrawerClose" type="button" class="btn-subtle">Tutup</button>
+      </div>
+      <div>
+        <div class="drawer-label">Topik</div>
+        <div id="drawerCategories" class="drawer-nav"></div>
+      </div>
+      <div id="drawerAdminSection" class="hidden">
+        <div class="drawer-label">Redaksi</div>
+        <button id="btnDrawerAdmin" type="button" class="drawer-link">Buka Panel Redaksi</button>
+      </div>
+    </aside>
 
-  <main class="main-layout">
-    <section id="profileModal" class="profile-card hidden" aria-label="Profil pengguna">
+    <main class="main-layout">
+      <section id="profileModal" class="profile-card hidden" aria-label="Profil pengguna">
+        <div class="profile-head">
+          <h2>Profil Akun</h2>
+          <button id="btnCloseProfile" type="button" class="btn-subtle">Tutup</button>
+        </div>
+        <div id="profileContent" class="muted">Silakan masuk untuk melihat profil.</div>
+      </section>
+
+      <section id="adminPanel" class="admin-panel hidden" aria-label="Panel redaksi"></section>
+
+      <section id="newsFeed" class="feed" aria-live="polite">
+        <div class="skeleton-card">Memuat edisi berita...</div>
+      </section>
+    </main>
+
+    <div id="editorBackdrop" class="drawer-backdrop hidden"></div>
+    <div id="editorModal" class="profile-card hidden" role="dialog" aria-modal="true" style="position:fixed;inset:auto 14px 24px;max-width:640px;margin:0 auto;z-index:80;max-height:85vh;overflow:auto;">
       <div class="profile-head">
-        <h2>Profil Akun</h2>
-        <button id="btnCloseProfile" class="btn-subtle" type="button">Tutup</button>
+        <h2 id="editorModalTitle">Editor</h2>
+        <button id="btnCloseEditorModal" type="button" class="btn-subtle">✕</button>
       </div>
-      <div id="profileContent" class="muted">Silakan masuk untuk melihat profil.</div>
-    </section>
-
-    <section id="adminPanel" class="admin-panel hidden" aria-label="Panel Redaksi Super User"></section>
-
-    <section id="newsFeed" class="feed" aria-live="polite">
-      <div class="skeleton-card">Memuat edisi berita...</div>
-    </section>
-  </main>
-
-  <div id="editorBackdrop" class="modal-backdrop hidden" aria-hidden="true"></div>
-  <div id="editorModal" class="modal-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="editorModalTitle">
-    <div class="modal-head">
-      <h3 id="editorModalTitle">Edit Konten</h3>
-      <button id="btnCloseEditorModal" class="icon-btn" type="button" aria-label="Tutup form">✕</button>
+      <form id="editorModalForm" style="display:grid;gap:12px;">
+        <div id="editorModalFields" style="display:grid;gap:10px;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+          <button id="btnCancelEditorModal" type="button" class="btn-subtle">Batal</button>
+          <button id="btnSubmitEditorModal" type="submit" class="btn-primary">Simpan</button>
+        </div>
+      </form>
     </div>
-    <form id="editorModalForm" class="modal-form">
-      <div id="editorModalFields" class="modal-fields"></div>
-      <div class="modal-actions">
-        <button id="btnCancelEditorModal" class="btn-subtle" type="button">Batal</button>
-        <button id="btnSubmitEditorModal" class="btn-primary" type="submit">Save</button>
-      </div>
-    </form>
-  </div>
 
-  <script>
-    (function () {
-      const feed = document.getElementById('newsFeed');
-      function showFatal(msg) {
-        if (!feed) return;
-        feed.innerHTML =
-          '<div class="skeleton-card"><strong>Error JS:</strong> ' +
-          String(msg || 'Gagal memuat skrip') +
-          '</div>';
-      }
-      window.addEventListener('error', (e) => {
-        showFatal(e.message || (e.filename ? 'Gagal memuat ' + e.filename : 'Error'));
-      });
-      window.addEventListener('unhandledrejection', (e) => {
-        const reason = e.reason && (e.reason.message || String(e.reason));
-        showFatal(reason || 'Promise gagal');
-      });
-    })();
-  </script>
-  <script type="module" src="./assets/js/app.js"></script>
-</body>
+    <script type="module" src="./assets/js/app.js"></script>
+  </body>
 </html>

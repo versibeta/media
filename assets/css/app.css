@@ -54,26 +54,33 @@ body.drawer-open {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  flex-wrap: nowrap;
 }
 
 .header-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .brand {
   font-family: 'Fraunces', Georgia, serif;
   font-weight: 600;
-  font-size: 1.15rem;
+  font-size: 1.12rem;
   color: var(--ink);
   text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .icon-btn {
   width: 36px;
   height: 36px;
+  flex-shrink: 0;
   border-radius: 999px;
   border: 1px solid var(--rule);
   background: var(--surface);
@@ -88,8 +95,15 @@ body.drawer-open {
   border-color: var(--ink);
 }
 
+#btnAddNews {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+}
+
 .account-wrap {
   position: relative;
+  flex-shrink: 0;
 }
 
 .account-trigger {
@@ -102,6 +116,8 @@ body.drawer-open {
   background: var(--surface);
   color: var(--ink);
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .account-signin-icon {
@@ -111,11 +127,13 @@ body.drawer-open {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .account-avatar-wrap {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .account-avatar {
@@ -123,9 +141,12 @@ body.drawer-open {
   height: 30px;
   border-radius: 999px;
   object-fit: cover;
+  flex-shrink: 0;
 }
 
 .account-avatar-fallback {
+  width: 30px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -145,13 +166,14 @@ body.drawer-open {
   background: var(--pin-bg);
   color: var(--pin-ink);
   border: 1px solid rgba(15, 76, 129, 0.2);
+  flex-shrink: 0;
 }
 
 .dropdown-menu {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 250px;
+  width: min(250px, calc(100vw - 24px));
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: 14px;
@@ -218,7 +240,7 @@ body.drawer-open {
   top: 0;
   left: 0;
   bottom: 0;
-  width: 272px;
+  width: min(272px, 85vw);
   background: var(--surface);
   border-right: 1px solid var(--rule);
   transform: translateX(-100%);
@@ -275,9 +297,10 @@ body.drawer-open {
 .main-layout {
   max-width: 780px;
   margin: 0 auto;
-  padding: 24px 16px 64px;
+  padding: 20px 14px 64px;
   display: grid;
   gap: 20px;
+  min-width: 0;
 }
 
 .profile-card,
@@ -288,6 +311,8 @@ body.drawer-open {
   border: 1px solid var(--rule);
   border-radius: 16px;
   padding: 18px;
+  min-width: 0;
+  width: 100%;
 }
 
 .profile-head {
@@ -305,6 +330,29 @@ body.drawer-open {
 .feed {
   display: grid;
   gap: 20px;
+  min-width: 0;
+}
+
+.media-section,
+.player-slot {
+  width: 100%;
+  min-width: 0;
+}
+
+.player-slot {
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.player-slot > iframe,
+.player-slot > video,
+.player-slot > img {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  display: block;
+  border: 0;
 }
 
 .card-topbar {
@@ -343,6 +391,7 @@ body.drawer-open {
 .narration {
   white-space: pre-line;
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .comments-box {
@@ -373,6 +422,7 @@ body.drawer-open {
 
 .comment-form input {
   flex: 1;
+  min-width: 0;
   border: 1px solid var(--rule);
   border-radius: 10px;
   padding: 9px 12px;
@@ -411,83 +461,30 @@ body.drawer-open {
   border-color: var(--ink);
 }
 
-
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-#btnAddNews {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.hidden {
-  display: none !important;
-}
-
 @media (max-width: 640px) {
-  .topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+  .header-inner {
+    padding: 0 12px;
     gap: 8px;
-    flex-wrap: nowrap;
-  }
-
-  .topbar-left,
-  .topbar-right {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    flex-shrink: 0;
-  }
-
-  .topbar-left {
-    flex: 1 1 auto;
-    flex-shrink: 1;
   }
 
   .brand {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     font-size: 1rem;
   }
 
-  .account-btn {
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
+  .account-trigger {
+    padding: 3px 6px 3px 3px;
+    gap: 4px;
   }
 
-  .news-card {
-    min-width: 0;
-    width: 100%;
+  .news-card,
+  .profile-card,
+  .admin-panel,
+  .skeleton-card {
+    padding: 14px;
+    border-radius: 14px;
   }
 
-  .media-section,
-  .player-slot {
-    width: 100%;
-    min-width: 0;
-    aspect-ratio: 16 / 9;
-  }
-
-  .player-slot > *,
-  .player-slot iframe,
-  .player-slot video {
-    width: 100% !important;
-    height: 100% !important;
-    max-width: 100% !important;
-    display: block;
+  .news-card h2 {
+    font-size: 1.2rem;
   }
 }
-
-

@@ -1,12 +1,5 @@
 import { supabase } from './supabase-client.js';
 
-const ROLE_OPTIONS = [
-  { value: 'viewer', label: 'Pengguna Biasa (viewer)' },
-  { value: 'reporter', label: 'Redaksi / Reporter (reporter)' },
-  { value: 'admin', label: 'Admin (admin)' },
-  { value: 'super_user', label: 'Super User (super_user)' },
-];
-
 function escapeHtml(value = '') {
   return String(value)
     .replace(/&/g, '&amp;')
@@ -16,7 +9,7 @@ function escapeHtml(value = '') {
     .replace(/'/g, '&#39;');
 }
 
-function isStaff(profile) {
+function isAllowed(profile) {
   return Boolean(
     profile &&
       !profile.is_banned &&
@@ -27,183 +20,173 @@ function isStaff(profile) {
 export function mountAdminPanel(container, { getProfile, onDataChanged } = {}) {
   if (!container) return { refreshAdmin: async () => {} };
 
-  let usersCache = [];
-  let commentsEnabled = true;
-  let categories = ['Umum', 'Liputan', 'Singkat', 'Arsip'];
+  let activeTab = 'news';
 
-  async function refreshAdmin() {
-    const profile = getProfile?.();
-    if (!isStaff(profile) || !supabase) {
-      container.classList.add('hidden');
+  async function render() {
+    const profile = typeof getProfile === 'function' ? getProfile() : null;
+    if (!isAllowed(profile)) {
       container.innerHTML = '';
+      container.classList.add('hidden');
       return;
     }
 
     container.innerHTML = `
-      <div class="panel-header">
-        <strong>Panel Admin &amp; Manajemen User</strong>
-        <button type="button" class="btn-subtle" data-admin-close>Tutup</button>
-      </div>
-      <div class="panel-body">Memuat data...</div>
-    `;
-
-    try {
-      const [{ data: settingsRows }, { data: profilesRows, error: usersErr }] = await Promise.all([
-        supabase.from('site_settings').select('key, value'),
-        supabase
-          .from('profiles')
-          .select('id, email, full_name, role, is_banned, created_at')
-          .order('created_at', { ascending: false })
-          .limit(100),
-      ]);
-
-      if (usersErr) throw usersErr;
-
-      for (const row of settingsRows || []) {
-        if (row.key === 'comments_enabled') commentsEnabled = Boolean(row.value);
-        if (row.key === 'categories' && Array.isArray(row.value)) categories = row.value;
-      }
-      usersCache = profilesRows || [];
-      render();
-    } catch (err) {
-      container.innerHTML = `
-        <div class="panel-header">
-          <strong>Panel Admin</strong>
+      <div class="profile-head">
+        <h2>Panel Redaksi</h2>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn-subtle" data-admin-tab="news">Berita</button>
+          <button type="button" class="btn-subtle" data-admin-tab="comments">Komentar</button>
           <button type="button" class="btn-subtle" data-admin-close>Tutup</button>
         </div>
-        <div class="panel-body comment-note">Gagal memuat panel admin: ${escapeHtml(err?.message || 'error')}</div>
-      `;
+      </div>
+      <div id="adminTabBody" class="muted">Memuat data...</div>
+    `;
+
+    const body = container.querySelector('#adminTabBody');
+    if (!body) return;
+
+    if (activeTab === 'news') {
+      const { data: items, error } = await supabase
+        .from('news')
+        .select('id, title, category, status, is_pinned, created_at')
+        .order('is_pinned', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+      if (error) {
+        body.innerHTML = `<p class="muted">Gagal memuat berita: ${escapeHtml(error.message)}</p>`;
+        return;
+      }
+
+      if (!items?.length) {
+        body.innerHTML = `<p class="muted">Belum ada berita.</p>`;
+        return;
+      }
+
+      body.innerHTML = items
+        .map(
+          (item) => `
+          <div class="comment-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1 1 200px;">
+              <strong>${escapeHtml(item.title || '(Tanpa judul)')}</strong>
+              <div class="muted" style="font-size:0.78rem;">
+                ${escapeHtml(item.category || 'Umum')} • ${escapeHtml(item.status || 'draft')}
+                ${item.is_pinned ? '• <span class="badge-pin">UTAMA</span>' : ''}
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn-subtle" data-admin-news="pin" data-id="${escapeHtml(item.id)}" data-val="${item.is_pinned ? '0' : '1'}">
+                ${item.is_pinned ? 'Lepas Pin' : 'Pin'}
+              </button>
+              <button type="button" class="btn-subtle" data-admin-news="status" data-id="${escapeHtml(item.id)}" data-val="${item.status === 'published' ? 'draft' : 'published'}">
+                ${item.status === 'published' ? 'Draft' : 'Publish'}
+              </button>
+              <button type="button" class="btn-subtle" data-admin-news="delete" data-id="${escapeHtml(item.id)}">Hapus</button>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+    } else if (activeTab === 'comments') {
+      const { data: comments, error } = await supabase
+        .from('comments')
+        .select('id, body, author_name, status, created_at, news_id')
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+      if (error) {
+        body.innerHTML = `<p class="muted">Gagal memuat komentar: ${escapeHtml(error.message)}</p>`;
+        return;
+      }
+
+      if (!comments?.length) {
+        body.innerHTML = `<p class="muted">Belum ada komentar.</p>`;
+        return;
+      }
+
+      body.innerHTML = comments
+        .map(
+          (c) => `
+          <div class="comment-item" style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1 1 200px;">
+              <strong>${escapeHtml(c.author_name || 'Pengguna')}</strong>
+              <span class="muted" style="font-size:0.75rem;">• ${escapeHtml(c.status || 'approved')}</span>
+              <div style="margin-top:4px;white-space:pre-wrap;">${escapeHtml(c.body || '')}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn-subtle" data-admin-comment="status" data-id="${escapeHtml(c.id)}" data-val="${c.status === 'hidden' ? 'approved' : 'hidden'}">
+                ${c.status === 'hidden' ? 'Tampilkan' : 'Sembunyikan'}
+              </button>
+              <button type="button" class="btn-subtle" data-admin-comment="delete" data-id="${escapeHtml(c.id)}">Hapus</button>
+            </div>
+          </div>
+        `
+        )
+        .join('');
     }
   }
 
-  function render() {
-    const profile = getProfile?.();
-    const isSuper = profile?.role === 'super_user';
-
-    const rowsHtml = usersCache
-      .map((u) => {
-        const selectOptions = ROLE_OPTIONS.map((opt) => {
-          const disabledAttr = opt.value === 'super_user' && !isSuper ? 'disabled' : '';
-          const selectedAttr = u.role === opt.value ? 'selected' : '';
-          return `<option value="${opt.value}" ${selectedAttr} ${disabledAttr}>${escapeHtml(opt.label)}</option>`;
-        }).join('');
-
-        return `
-          <tr data-user-id="${escapeHtml(u.id)}">
-            <td>
-              <div><strong>${escapeHtml(u.full_name || '-')}</strong></div>
-              <div class="comment-note">${escapeHtml(u.email || '')}</div>
-            </td>
-            <td>
-              <select class="admin-role-select" data-user-id="${escapeHtml(u.id)}">
-                ${selectOptions}
-              </select>
-            </td>
-            <td>
-              <label class="modal-check" style="margin:0;">
-                <input type="checkbox" class="admin-ban-toggle" data-user-id="${escapeHtml(u.id)}" ${u.is_banned ? 'checked' : ''} />
-                Ban
-              </label>
-            </td>
-            <td>
-              <button type="button" class="btn-subtle" data-admin-save-user="${escapeHtml(u.id)}">Simpan</button>
-            </td>
-          </tr>
-        `;
-      })
-      .join('');
-
-    container.innerHTML = `
-      <div class="panel-header">
-        <strong>Panel Admin &amp; Manajemen User</strong>
-        <button type="button" class="btn-subtle" data-admin-close>Tutup</button>
-      </div>
-      <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
-        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
-          <label class="modal-check" style="margin:0;">
-            <input type="checkbox" id="adminCommentsEnabled" ${commentsEnabled ? 'checked' : ''} />
-            Aktifkan Komentar
-          </label>
-          <button type="button" class="btn-subtle" data-admin-save-settings>Simpan Pengaturan</button>
-          <span id="adminStatusMsg" class="comment-note"></span>
-        </div>
-
-        <div style="overflow-x:auto;">
-          <table style="width:100%;border-collapse:collapse;">
-            <thead>
-              <tr>
-                <th style="text-align:left;padding:6px;">Pengguna</th>
-                <th style="text-align:left;padding:6px;">Peran</th>
-                <th style="text-align:left;padding:6px;">Status</th>
-                <th style="text-align:left;padding:6px;">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml || '<tr><td colspan="4" class="comment-note">Belum ada pengguna.</td></tr>'}</tbody>
-          </table>
-        </div>
-      </div>
-    `;
-  }
-
   container.addEventListener('click', async (e) => {
-    const profile = getProfile?.();
-    if (!isStaff(profile) || !supabase) return;
+    const profile = typeof getProfile === 'function' ? getProfile() : null;
+    if (!isAllowed(profile)) return;
 
     if (e.target.closest('[data-admin-close]')) {
       container.classList.add('hidden');
       return;
     }
 
-    if (e.target.closest('[data-admin-save-settings]')) {
-      const enabled = Boolean(container.querySelector('#adminCommentsEnabled')?.checked);
-      const msgEl = container.querySelector('#adminStatusMsg');
-      const { error } = await supabase.from('site_settings').upsert(
-        [
-          { key: 'comments_enabled', value: enabled },
-          { key: 'categories', value: categories },
-        ],
-        { onConflict: 'key' }
-      );
-      if (msgEl) {
-        msgEl.textContent = error ? `Gagal: ${error.message}` : 'Pengaturan tersimpan.';
-      }
-      await onDataChanged?.();
+    const tabBtn = e.target.closest('[data-admin-tab]');
+    if (tabBtn) {
+      activeTab = tabBtn.dataset.adminTab;
+      await render();
       return;
     }
 
-    const saveBtn = e.target.closest('[data-admin-save-user]');
-    if (saveBtn) {
-      const userId = saveBtn.dataset.adminSaveUser;
-      const roleSelect = container.querySelector(`.admin-role-select[data-user-id="${CSS.escape(userId)}"]`);
-      const banToggle = container.querySelector(`.admin-ban-toggle[data-user-id="${CSS.escape(userId)}"]`);
-      const msgEl = container.querySelector('#adminStatusMsg');
-
-      const nextRole = roleSelect?.value || 'viewer';
-      const nextBanned = Boolean(banToggle?.checked);
-
-      if (nextRole === 'super_user' && profile.role !== 'super_user') {
-        if (msgEl) msgEl.textContent = 'Hanya super_user yang dapat menetapkan role super_user.';
-        return;
+    const newsBtn = e.target.closest('[data-admin-news]');
+    if (newsBtn) {
+      const id = newsBtn.dataset.id;
+      const action = newsBtn.dataset.adminNews;
+      if (action === 'pin') {
+        const { error } = await supabase
+          .from('news')
+          .update({ is_pinned: newsBtn.dataset.val === '1', updated_at: new Date().toISOString() })
+          .eq('id', id);
+        if (error) return alert(`Gagal ubah pin: ${error.message}`);
+      } else if (action === 'status') {
+        const nextStatus = newsBtn.dataset.val;
+        const payload = { status: nextStatus, updated_at: new Date().toISOString() };
+        if (nextStatus === 'published') payload.published_at = new Date().toISOString();
+        const { error } = await supabase.from('news').update(payload).eq('id', id);
+        if (error) return alert(`Gagal ubah status: ${error.message}`);
+      } else if (action === 'delete') {
+        if (!confirm('Hapus berita ini secara permanen?')) return;
+        const { error } = await supabase.from('news').delete().eq('id', id);
+        if (error) return alert(`Gagal hapus berita: ${error.message}`);
       }
+      await render();
+      if (typeof onDataChanged === 'function') await onDataChanged();
+      return;
+    }
 
-      const { error } = await supabase
-        .from('profiles')
-        .update({
-          role: nextRole,
-          is_banned: nextBanned,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', userId);
-
-      if (msgEl) {
-        msgEl.textContent = error ? `Gagal: ${error.message}` : 'Peran pengguna diperbarui.';
+    const commentBtn = e.target.closest('[data-admin-comment]');
+    if (commentBtn) {
+      const id = commentBtn.dataset.id;
+      const action = commentBtn.dataset.adminComment;
+      if (action === 'status') {
+        const { error } = await supabase
+          .from('comments')
+          .update({ status: commentBtn.dataset.val })
+          .eq('id', id);
+        if (error) return alert(`Gagal ubah status komentar: ${error.message}`);
+      } else if (action === 'delete') {
+        if (!confirm('Hapus komentar ini?')) return;
+        const { error } = await supabase.from('comments').delete().eq('id', id);
+        if (error) return alert(`Gagal hapus komentar: ${error.message}`);
       }
-      if (!error) {
-        await refreshAdmin();
-        await onDataChanged?.();
-      }
+      await render();
+      if (typeof onDataChanged === 'function') await onDataChanged();
     }
   });
 
-  return { refreshAdmin };
+  return { refreshAdmin: render };
 }

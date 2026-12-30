@@ -323,15 +323,13 @@ function renderFeed() {
     const id = String(item.id);
     const slot = els.newsFeed.querySelector(`[data-media-slot="${safeCssEscape(id)}"]`);
     if (slot && hasMedia(item)) {
-      try {
-        renderMediaIntoSlot({
-          slot,
-          url: item.media_url,
-          sourceType: item.source_type,
-        });
-      } catch (err) {
+      void renderMediaIntoSlot({
+        slot,
+        url: item.media_url,
+        sourceType: item.source_type,
+      }).catch((err) => {
         console.warn('Render media gagal:', err);
-      }
+      });
     }
     void loadComments(id);
   }
@@ -405,7 +403,7 @@ async function insertNewsWithFallback(payload) {
 
 function normalizeNewsPayload(values, existing = null) {
   const cleanUrl = String(values.media_url || '').trim();
-  const detected = cleanUrl ? detectMediaSource(cleanUrl) : 'none';
+  const detected = cleanUrl ? detectMediaSource(cleanUrl) : { source_type: 'none' };
   const status = values.status || existing?.status || 'published';
   const isPublished = status === 'published';
 
@@ -414,7 +412,7 @@ function normalizeNewsPayload(values, existing = null) {
     category: values.category || existing?.category || 'Nasional',
     body: String(values.body || '').trim(),
     media_url: cleanUrl || null,
-    source_type: cleanUrl ? (values.source_type || detected || 'mp4') : 'none',
+    source_type: cleanUrl ? (values.source_type || detected.source_type || 'mp4') : 'none',
     is_pinned: Boolean(values.is_pinned),
     status,
     published_at: isPublished
@@ -674,7 +672,7 @@ async function initApp() {
 function buildMediaPreviewFallback(url = '') {
   const clean = String(url || '').trim();
   if (!clean) return '<p class="preview-meta">Tanpa media</p>';
-  const src = detectMediaSource(clean);
+  const src = detectMediaSource(clean)?.source_type || 'link';
   return `<div class="preview-meta">Sumber: ${escapeHtml(src)} — ${escapeHtml(clean)}</div>`;
 }
 

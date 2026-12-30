@@ -1,186 +1,237 @@
-import { supabase, signInWithGoogle, signOut, getSessionAndProfile } from './supabase-client.js';
-import { renderMediaPlayer } from './media-renderer.js';
-import { mountAdminPanel } from './admin-panel.js';
-
-const state = {
-  category: 'Semua',
-  categories: ['Umum', 'Liputan', 'Singkat', 'Arsip'],
-  commentsEnabled: true,
-  profile: null,
-};
-
-const el = {
-  authStatus: document.getElementById('authStatus'),
-  btnLogin: document.getElementById('btnLoginGoogle'),
-  btnLogout: document.getElementById('btnLogout'),
-  btnAdminToggle: document.getElementById('btnAdminToggle'),
-  adminPanel: document.getElementById('adminPanel'),
-  categoryChips: document.getElementById('categoryChips'),
-  newsFeed: document.getElementById('newsFeed'),
-};
-
-const adminController = mountAdminPanel(el.adminPanel, {
-  getProfile: () => state.profile,
-  onDataChanged: loadFeed,
-});
-
-async function loadSettings() {
-  const { data } = await supabase.from('site_settings').select('key, value');
-  if (!data) return;
-  for (const row of data) {
-    if (row.key === 'categories' && Array.isArray(row.value)) state.categories = row.value;
-    if (row.key === 'comments_enabled') state.commentsEnabled = Boolean(row.value);
-  }
-  renderCategoryChips();
+:root {
+  --header-h: 60px;
 }
 
-function renderCategoryChips() {
-  const all = ['Semua', ...state.categories];
-  el.categoryChips.innerHTML = all
-    .map((cat) => `<button type="button" class="chip ${state.category === cat ? 'active' : ''}" data-cat="${cat}">${cat}</button>`)
-    .join('');
+body.drawer-open {
+  overflow: hidden;
 }
 
-async function syncAuthUI() {
-  const { profile } = await getSessionAndProfile();
-  state.profile = profile;
-  const isAdmin = profile?.role === 'admin' && !profile?.is_banned;
-
-  if (profile) {
-    el.authStatus.textContent = `${profile.full_name || profile.email} (${profile.role})`;
-    el.authStatus.classList.remove('hidden');
-    el.btnLogin.classList.add('hidden');
-    el.btnLogout.classList.remove('hidden');
-    el.btnAdminToggle.classList.toggle('hidden', !isAdmin);
-  } else {
-    el.authStatus.classList.add('hidden');
-    el.btnLogin.classList.remove('hidden');
-    el.btnLogout.classList.add('hidden');
-    el.btnAdminToggle.classList.add('hidden');
-    el.adminPanel.classList.add('hidden');
-  }
-
-  if (isAdmin && !el.adminPanel.classList.contains('hidden')) {
-    await adminController.refreshAdmin();
-  }
+.site-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--header-h);
+  z-index: 40;
+  background: rgba(246, 245, 242, 0.94);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--rule);
 }
 
-async function loadFeed() {
-  let query = supabase
-    .from('news')
-    .select('*')
-    .eq('status', 'published')
-    .order('is_pinned', { ascending: false })
-    .order('published_at', { ascending: false, nullsLast: true });
-
-  if (state.category !== 'Semua') query = query.eq('category', state.category);
-
-  const { data: items, error } = await query;
-  if (error) {
-    el.newsFeed.innerHTML = `<p>Gagal memuat berita: ${error.message}</p>`;
-    return;
-  }
-  if (!items?.length) {
-    el.newsFeed.innerHTML = `<p class="muted">Belum ada berita terbit untuk kategori ini.</p>`;
-    return;
-  }
-
-  el.newsFeed.innerHTML = '';
-  for (const item of items) {
-    const article = document.createElement('article');
-    article.className = 'news-card';
-    article.innerHTML = `
-      <div class="player-slot"></div>
-      <div class="meta">
-        ${item.is_pinned ? '<span class="badge-pin">UTAMA</span>' : ''}
-        <span>${item.category}</span>
-        <span>•</span>
-        <span>${item.source_type.toUpperCase()}</span>
-      </div>
-      <h2>${item.title}</h2>
-      <div class="narration">${item.narration}</div>
-      <div class="comments-box" data-news-id="${item.id}">
-        <strong>Komentar</strong>
-        <div class="comments-list">Memuat komentar...</div>
-        ${
-          state.commentsEnabled && state.profile && !state.profile.is_banned
-            ? `<form class="comment-form">
-                 <input name="body" placeholder="Tulis komentar..." required />
-                 <button type="submit" class="primary">Kirim</button>
-               </form>`
-            : `<p class="comment-note">
-                 ${state.commentsEnabled ? 'Login Google untuk mengirim komentar.' : 'Komentar sedang ditutup.'}
-               </p>`
-        }
-      </div>
-    `;
-    el.newsFeed.appendChild(article);
-    renderMediaPlayer(article.querySelector('.player-slot'), item);
-    loadCommentsForNews(item.id, article.querySelector('.comments-list'));
-  }
+.header-inner {
+  max-width: 960px;
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-async function loadCommentsForNews(newsId, targetEl) {
-  const { data } = await supabase
-    .from('comments')
-    .select('id, body, created_at, profiles(full_name)')
-    .eq('news_id', newsId)
-    .eq('status', 'approved')
-    .order('created_at', { ascending: false });
-
-  if (!data?.length) {
-    targetEl.innerHTML = `<p class="comment-note">Belum ada komentar disetujui.</p>`;
-    return;
-  }
-  targetEl.innerHTML = data
-    .map((c) => `<div class="comment-item"><strong>${c.profiles?.full_name || 'Pembaca'}:</strong> ${c.body}</div>`)
-    .join('');
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
-el.btnLogin.addEventListener('click', () => signInWithGoogle(`${window.location.origin}/`));
-el.btnLogout.addEventListener('click', async () => {
-  await signOut();
-  await syncAuthUI();
-  await loadFeed();
-});
-el.btnAdminToggle.addEventListener('click', async () => {
-  el.adminPanel.classList.toggle('hidden');
-  if (!el.adminPanel.classList.contains('hidden')) {
-    await adminController.refreshAdmin();
-  }
-});
-el.categoryChips.addEventListener('click', async (e) => {
-  const btn = e.target.closest('[data-cat]');
-  if (!btn) return;
-  state.category = btn.dataset.cat;
-  renderCategoryChips();
-  await loadFeed();
-});
+.icon-btn {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+}
 
-el.newsFeed.addEventListener('submit', async (e) => {
-  const form = e.target.closest('.comment-form');
-  if (!form || !state.profile) return;
-  e.preventDefault();
-  const newsId = form.closest('.comments-box').dataset.newsId;
-  const body = form.elements.body.value.trim();
-  if (!body) return;
+.account-wrap {
+  position: relative;
+}
 
-  const { error } = await supabase.from('comments').insert({
-    news_id: newsId,
-    user_id: state.profile.id,
-    body,
-  });
-  if (!error) {
-    form.reset();
-    alert('Komentar terkirim dan menunggu moderasi.');
-  }
-});
+.account-trigger {
+  height: 38px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 999px;
+}
 
-supabase.auth.onAuthStateChange(async () => {
-  await syncAuthUI();
-  await loadFeed();
-});
+.account-signin-icon {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+}
 
-await loadSettings();
-await syncAuthUI();
-await loadFeed();
+.account-avatar-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.account-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  object-fit: cover;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.account-avatar-fallback {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.role-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--pin-bg);
+  color: var(--pin-ink);
+}
+
+.dropdown-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 220px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: 0 14px 32px rgba(20, 24, 31, 0.14);
+  padding: 6px;
+  z-index: 60;
+}
+
+.dropdown-meta {
+  padding: 8px 10px;
+}
+
+.dropdown-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.dropdown-sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.dropdown-sep {
+  height: 1px;
+  background: var(--rule);
+  margin: 4px 0;
+}
+
+.dropdown-item {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.dropdown-item:hover:not(:disabled) {
+  background: var(--surface-soft);
+}
+
+.dropdown-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dropdown-danger {
+  color: #9b1c1c;
+}
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 24, 31, 0.45);
+  z-index: 50;
+}
+
+.side-drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: min(290px, 84vw);
+  background: var(--surface);
+  border-right: 1px solid var(--rule);
+  z-index: 55;
+  transform: translateX(-100%);
+  transition: transform 0.22s ease;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.side-drawer.open {
+  transform: translateX(0);
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.drawer-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.drawer-nav {
+  display: grid;
+  gap: 4px;
+}
+
+.drawer-link {
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 9px 12px;
+  border-radius: 10px;
+}
+
+.drawer-link.active {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.main-layout {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: calc(var(--header-h) + 24px) 20px 56px;
+}
+
+.profile-card {
+  margin-bottom: 24px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-card);
+  padding: 20px;
+}
+
+.profile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}

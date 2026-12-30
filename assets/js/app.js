@@ -1,14 +1,13 @@
 import { renderMediaPlayer } from './media-renderer.js';
 import { detectMediaSource, resolveMediaSource, renderMediaPreview } from './media-editor.js';
 import {
-  isStaffProfile,
-  canManageNewsProfile,
   fetchSimpleComments,
   postSimpleComment,
   setCommentStatus,
   updateSimpleComment,
   deleteSimpleComment,
 } from './comments-simple.js';
+import { registerWithEmail, renderRegisterFormHtml } from './auth-register.js';
 
 const state = {
   category: 'Semua',
@@ -41,8 +40,8 @@ const el = {
   accountRoleBadge: document.getElementById('accountRoleBadge'),
   accountName: document.getElementById('accountName'),
   accountSub: document.getElementById('accountSub'),
-  accountGuestNote: document.getElementById('accountGuestNote'),
   menuActionLogin: document.getElementById('menuActionLogin'),
+  menuActionRegister: document.getElementById('menuActionRegister'),
   menuActionProfile: document.getElementById('menuActionProfile'),
   menuActionAdmin: document.getElementById('menuActionAdmin'),
   menuActionLogout: document.getElementById('menuActionLogout'),
@@ -93,6 +92,14 @@ function withTimeout(promise, ms = 10000, label = 'permintaan') {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+function isSuperUserProfile(profile) {
+  return Boolean(
+    profile &&
+      !profile.is_banned &&
+      (profile.role === 'super_user' || profile.role === 'admin')
+  );
+}
+
 function setDrawerOpen(open) {
   el.sideDrawer?.classList.toggle('open', open);
   el.drawerBackdrop?.classList.toggle('hidden', !open);
@@ -110,9 +117,26 @@ function closeEditorModal() {
   state.previewAbort = null;
   state.lastResolvedMedia = null;
   state.modalContext = null;
+  el.btnSubmitEditorModal?.classList.remove('hidden');
   el.editorModal?.classList.add('hidden');
   el.editorBackdrop?.classList.add('hidden');
   if (el.editorModalFields) el.editorModalFields.innerHTML = '';
+}
+
+function openRegisterModal() {
+  if (!el.editorModal || !el.editorModalFields) return;
+  state.previewAbort?.abort();
+  state.previewAbort = null;
+  state.lastResolvedMedia = null;
+  state.modalContext = { mode: 'register' };
+  el.editorModalTitle.textContent = 'Daftar Akun';
+  el.btnSubmitEditorModal.textContent = 'Daftar';
+  el.editorModalFields.innerHTML = renderRegisterFormHtml(escapeHtml);
+  el.btnSubmitEditorModal?.classList.add('hidden');
+  setAccountMenuOpen(false);
+  setDrawerOpen(false);
+  el.editorBackdrop?.classList.remove('hidden');
+  el.editorModal?.classList.remove('hidden');
 }
 
 async function updateMediaEditorPreview(input, preview, preferredType = '') {
@@ -139,11 +163,10 @@ async function updateMediaEditorPreview(input, preview, preferredType = '') {
 }
 
 function openEditorModal(context) {
-  if (!canManageNewsProfile(state.profile)) return;
-  if (context.mode === 'comment' && !isStaffProfile(state.profile)) return;
-
+  if (!isSuperUserProfile(state.profile)) return;
   state.modalContext = context;
   state.lastResolvedMedia = null;
+  el.btnSubmitEditorModal?.classList.remove('hidden');
 
   if (context.mode === 'create-news') {
     const catList = state.categories.length ? state.categories : ['Umum', 'Liputan', 'Singkat', 'Arsip'];
@@ -204,10 +227,14 @@ function openEditorModal(context) {
     const input = document.getElementById('mediaLinkInput');
     const preview = document.getElementById('mediaLivePreview');
     let debounceTimer = null;
+
     updateMediaEditorPreview(input, preview, item.source_type || '');
     input.addEventListener('input', () => {
       clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => updateMediaEditorPreview(input, preview, item.source_type || ''), 260);
+      debounceTimer = setTimeout(
+        () => updateMediaEditorPreview(input, preview, item.source_type || ''),
+        260
+      );
     });
   } else if (context.mode === 'narration') {
     const item = state.newsById.get(context.id);
@@ -356,20 +383,19 @@ async function syncAuthUI() {
 
   state.profile = effectiveProfile;
   const loggedIn = Boolean(user || profile);
-  const isStaff = isStaffProfile(effectiveProfile);
-  const canNews = canManageNewsProfile(effectiveProfile);
+  const isSuper = isSuperUserProfile(effectiveProfile);
 
-  el.btnAddNews?.classList.toggle('hidden', !canNews);
+  el.btnAddNews?.classList.toggle('hidden', !isSuper);
   el.accountIconLogin?.classList.toggle('hidden', loggedIn);
   el.accountAvatarWrap?.classList.toggle('hidden', !loggedIn);
-  el.accountRoleBadge?.classList.toggle('hidden', !isStaff);
-  el.accountGuestNote?.classList.toggle('hidden', loggedIn);
+  el.accountRoleBadge?.classList.toggle('hidden', !isSuper);
 
   if (el.menuActionLogin) el.menuActionLogin.classList.toggle('hidden', loggedIn);
+  if (el.menuActionRegister) el.menuActionRegister.classList.toggle('hidden', loggedIn);
   if (el.menuActionProfile) el.menuActionProfile.disabled = !loggedIn;
-  if (el.menuActionAdmin) el.menuActionAdmin.classList.toggle('hidden', !isStaff);
+  if (el.menuActionAdmin) el.menuActionAdmin.classList.toggle('hidden', !isSuper);
   if (el.menuActionLogout) el.menuActionLogout.classList.toggle('hidden', !loggedIn);
-  if (el.drawerAdminSection) el.drawerAdminSection.classList.toggle('hidden', !isStaff);
+  if (el.drawerAdminSection) el.drawerAdminSection.classList.toggle('hidden', !isSuper);
 
   if (loggedIn && effectiveProfile) {
     const displayName = effectiveProfile.full_name || effectiveProfile.email || 'Pengguna';
@@ -390,16 +416,9 @@ async function syncAuthUI() {
 
     if (el.profileContent) {
       el.profileContent.innerHTML = `
+        <div><strong>Nama:</strong> ${escapeHtml(displayName)}</div>
         <div><strong>Email:</strong> ${escapeHtml(effectiveProfile.email || '-')}</div>
         <div><strong>Peran:</strong> ${escapeHtml(roleLabel)}</div>
-        <form id="profileNameForm" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
-          <label style="flex:1;min-width:200px;">
-            Nama Tampilan
-            <input name="full_name" type="text" value="${escapeHtml(effectiveProfile.full_name || '')}" maxlength="80" required />
-          </label>
-          <button type="submit" class="btn-primary" style="align-self:flex-end;">Simpan</button>
-        </form>
-        <p id="profileSaveMsg" class="comment-note" style="margin-top:6px;"></p>
       `;
     }
   } else {
@@ -411,9 +430,9 @@ async function syncAuthUI() {
     if (el.profileContent) el.profileContent.textContent = 'Silakan masuk untuk melihat profil.';
   }
 
-  if (!isStaff) {
+  if (!isSuper) {
     el.adminPanel?.classList.add('hidden');
-    if (state.modalContext?.mode === 'comment') closeEditorModal();
+    if (state.modalContext?.mode !== 'register') closeEditorModal();
   } else if (el.adminPanel && !el.adminPanel.classList.contains('hidden')) {
     await adminController.refreshAdmin();
   }
@@ -438,7 +457,7 @@ async function loadFeed() {
     return;
   }
 
-  const canNews = canManageNewsProfile(state.profile);
+  const isSuper = isSuperUserProfile(state.profile);
 
   const runQuery = async (orderCol) => {
     let q = supabase
@@ -447,7 +466,7 @@ async function loadFeed() {
       .order('is_pinned', { ascending: false })
       .order(orderCol, { ascending: false, nullsFirst: false });
 
-    if (!canNews) q = q.eq('status', 'published');
+    if (!isSuper) q = q.eq('status', 'published');
     if (state.category !== 'Semua') q = q.eq('category', state.category);
     return withTimeout(q, 12000, 'berita');
   };
@@ -485,7 +504,7 @@ async function loadFeed() {
       <div class="media-section">
         <div class="player-slot"></div>
         ${
-          canNews
+          isSuper
             ? `<button type="button" class="section-edit-btn" data-open-editor="media" data-id="${escapeHtml(item.id)}" title="Edit video" aria-label="Edit video">${EDIT_PENCIL_SVG}</button>`
             : ''
         }
@@ -494,13 +513,13 @@ async function loadFeed() {
       <div class="card-topbar">
         <div class="meta">
           ${item.is_pinned ? '<span class="badge-pin">UTAMA</span>' : ''}
-          ${canNews && item.status !== 'published' ? `<span class="badge-pin">${escapeHtml(item.status)}</span>` : ''}
+          ${isSuper && item.status !== 'published' ? `<span class="badge-pin">${escapeHtml(item.status)}</span>` : ''}
           <span>${escapeHtml(item.category || 'Umum')}</span>
           <span>•</span>
           <span>${escapeHtml(String(item.source_type || 'mp4').toUpperCase())}</span>
         </div>
         ${
-          canNews
+          isSuper
             ? `<button type="button" class="btn-subtle" data-action="delete-news" data-id="${escapeHtml(item.id)}">Hapus</button>`
             : ''
         }
@@ -508,7 +527,7 @@ async function loadFeed() {
 
       <div class="narration-section">
         ${
-          canNews
+          isSuper
             ? `<button type="button" class="section-edit-btn" data-open-editor="narration" data-id="${escapeHtml(item.id)}" title="Edit judul &amp; narasi" aria-label="Edit judul &amp; narasi">${EDIT_PENCIL_SVG}</button>`
             : ''
         }
@@ -618,6 +637,8 @@ el.menuActionLogin?.addEventListener('click', () => {
   signInWithGoogle(`${window.location.origin}/`);
 });
 
+el.menuActionRegister?.addEventListener('click', openRegisterModal);
+
 el.menuActionProfile?.addEventListener('click', () => {
   if (!state.profile) return;
   setAccountMenuOpen(false);
@@ -626,44 +647,6 @@ el.menuActionProfile?.addEventListener('click', () => {
 });
 
 el.btnCloseProfile?.addEventListener('click', () => el.profileModal?.classList.add('hidden'));
-
-el.profileModal?.addEventListener('submit', async (e) => {
-  const form = e.target.closest('#profileNameForm');
-  if (!form || !supabase || !state.profile?.id) return;
-  e.preventDefault();
-
-  const fullName = String(form.elements.full_name?.value || '').trim();
-  const msgEl = form.querySelector('#profileSaveMsg');
-  const submitBtn = form.querySelector('button[type="submit"]');
-
-  if (!fullName) {
-    if (msgEl) msgEl.textContent = 'Nama tampilan wajib diisi.';
-    return;
-  }
-
-  if (submitBtn) submitBtn.disabled = true;
-  if (msgEl) msgEl.textContent = 'Menyimpan profil...';
-
-  const { error } = await supabase
-    .from('profiles')
-    .update({
-      full_name: fullName,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', state.profile.id);
-
-  if (submitBtn) submitBtn.disabled = false;
-
-  if (error) {
-    if (msgEl) msgEl.textContent = `Gagal menyimpan: ${error.message}`;
-    return;
-  }
-
-  state.profile = { ...state.profile, full_name: fullName };
-  await syncAuthUI();
-  const updatedMsg = el.profileModal?.querySelector('#profileSaveMsg');
-  if (updatedMsg) updatedMsg.textContent = 'Profil tersimpan.';
-});
 
 el.menuActionAdmin?.addEventListener('click', async () => {
   setAccountMenuOpen(false);
@@ -694,12 +677,11 @@ el.newsFeed?.addEventListener('click', async (e) => {
   }
 
   if (!supabase) return;
-  const isStaff = isStaffProfile(state.profile);
-  const canNews = canManageNewsProfile(state.profile);
+  const isSuper = isSuperUserProfile(state.profile);
 
   const openBtn = e.target.closest('[data-open-editor]');
   if (openBtn) {
-    if (!canNews) return;
+    if (!isSuper) return;
     e.preventDefault();
     e.stopPropagation();
     openEditorModal({ mode: openBtn.dataset.openEditor, id: openBtn.dataset.id });
@@ -708,7 +690,7 @@ el.newsFeed?.addEventListener('click', async (e) => {
 
   const delNewsBtn = e.target.closest('[data-action="delete-news"]');
   if (delNewsBtn) {
-    if (!canNews) return;
+    if (!isSuper) return;
     if (!confirm('Hapus berita ini secara permanen?')) return;
     const { error } = await supabase.from('news').delete().eq('id', delNewsBtn.dataset.id);
     if (error) return alert(`Gagal hapus berita: ${error.message}`);
@@ -718,7 +700,7 @@ el.newsFeed?.addEventListener('click', async (e) => {
 
   const cBtn = e.target.closest('[data-c-action]');
   if (cBtn) {
-    if (!isStaff) return;
+    if (!isSuper) return;
     const cid = cBtn.dataset.cid;
     const newsId = cBtn.dataset.newsId;
     const action = cBtn.dataset.cAction;
@@ -754,37 +736,49 @@ el.newsFeed?.addEventListener('click', async (e) => {
   }
 });
 
-el.editorModalForm?.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!state.modalContext || !supabase) return;
+el.editorModal?.addEventListener('submit', async (e) => {
+  const registerForm = e.target.closest('#registerAccountForm');
+  if (registerForm) {
+    e.preventDefault();
+    if (!supabase) return;
 
-  const ctx = state.modalContext;
-  const fd = new FormData(el.editorModalForm);
+    const fd = new FormData(registerForm);
+    const statusEl = registerForm.querySelector('#registerStatusMsg');
+    const submitBtn = registerForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    if (statusEl) statusEl.textContent = 'Mendaftarkan akun...';
 
-  if (ctx.mode === 'comment') {
-    if (!isStaffProfile(state.profile)) return;
-    const cached = state.commentsById.get(ctx.id);
-    const { error } = await updateSimpleComment({
+    const { data, error } = await registerWithEmail({
       supabase,
-      commentId: ctx.id,
-      profile: state.profile,
-      body: String(fd.get('body') || ''),
-      status: String(fd.get('status') || cached?.status || 'approved'),
+      fullName: fd.get('full_name'),
+      email: fd.get('email'),
+      password: fd.get('password'),
+      redirectTo: `${window.location.origin}/`,
     });
-    if (error) return alert(`Gagal save komentar: ${error.message}`);
 
-    const targetNewsId = ctx.newsId || cached?.news_id;
-    closeEditorModal();
+    if (submitBtn) submitBtn.disabled = false;
 
-    if (targetNewsId) {
-      const box = el.newsFeed.querySelector(`.comments-box[data-news-id="${CSS.escape(targetNewsId)}"]`);
-      const listEl = box?.querySelector('.comments-list');
-      if (listEl) await loadCommentsForNews(targetNewsId, listEl);
+    if (error) {
+      if (statusEl) statusEl.textContent = `Gagal: ${error.message}`;
+      return;
+    }
+
+    if (data?.session) {
+      closeEditorModal();
+      await syncAuthUI();
+      await loadFeed();
+    } else if (statusEl) {
+      statusEl.textContent = 'Akun dibuat. Cek inbox/spam email untuk verifikasi lalu login.';
     }
     return;
   }
 
-  if (!canManageNewsProfile(state.profile)) return;
+  if (e.target !== el.editorModalForm) return;
+  e.preventDefault();
+  if (!isSuperUserProfile(state.profile) || !state.modalContext || !supabase) return;
+
+  const ctx = state.modalContext;
+  const fd = new FormData(el.editorModalForm);
 
   if (ctx.mode === 'create-news') {
     const rawInput = String(fd.get('media_url') || '').trim();
@@ -861,6 +855,28 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
     if (error) return alert(`Gagal save narasi: ${error.message}`);
     closeEditorModal();
     await loadFeed();
+    return;
+  }
+
+  if (ctx.mode === 'comment') {
+    const cached = state.commentsById.get(ctx.id);
+    const { error } = await updateSimpleComment({
+      supabase,
+      commentId: ctx.id,
+      profile: state.profile,
+      body: String(fd.get('body') || ''),
+      status: String(fd.get('status') || cached?.status || 'approved'),
+    });
+    if (error) return alert(`Gagal save komentar: ${error.message}`);
+
+    const targetNewsId = ctx.newsId || cached?.news_id;
+    closeEditorModal();
+
+    if (targetNewsId) {
+      const box = el.newsFeed.querySelector(`.comments-box[data-news-id="${CSS.escape(targetNewsId)}"]`);
+      const listEl = box?.querySelector('.comments-list');
+      if (listEl) await loadCommentsForNews(targetNewsId, listEl);
+    }
   }
 });
 

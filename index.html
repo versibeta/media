@@ -1,32 +1,26 @@
 <!doctype html>
 <html lang="id">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Portal Berita</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="./assets/css/media-renderer.css" />
     <link rel="stylesheet" href="./assets/css/app.css" />
+    <link rel="stylesheet" href="./assets/css/media-renderer.css" />
+    <link rel="stylesheet" href="./assets/css/editor-modal.css" />
   </head>
   <body>
     <header class="site-header">
       <div class="header-inner">
         <div class="header-left">
           <button
-            id="btnDrawerToggle"
+            id="btnOpenDrawer"
             type="button"
             class="icon-btn"
-            aria-label="Buka menu kategori"
-            aria-expanded="false"
+            aria-label="Buka kategori"
           >
             ☰
           </button>
-          <a href="./" class="brand">Portal Berita</a>
+          <a class="brand" href="./">Portal Berita</a>
         </div>
 
         <div class="header-actions">
@@ -34,143 +28,121 @@
             id="btnAddNews"
             type="button"
             class="icon-btn hidden"
-            title="Tambah berita"
             aria-label="Tambah berita"
+            title="Tambah berita"
           >
             +
           </button>
 
           <div class="account-wrap">
             <button
-              id="btnAccountToggle"
+              id="accountTrigger"
               type="button"
               class="account-trigger"
-              aria-label="Menu akun"
-              aria-expanded="false"
+              aria-label="Akun"
             >
-              <span id="accountIconLogin" class="account-signin-icon">
-                <svg
-                  viewBox="0 0 24 24"
-                  width="18"
-                  height="18"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  aria-hidden="true"
-                >
-                  <path d="M20 21a8 8 0 0 0-16 0" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
-              </span>
-              <span id="accountAvatarWrap" class="account-avatar-wrap hidden">
-                <img id="accountAvatarImg" class="account-avatar hidden" alt="" />
-                <span id="accountAvatarFallback" class="account-avatar-fallback">U</span>
-              </span>
-              <span id="accountRoleBadge" class="role-icon-badge hidden" title="Redaksi">★</span>
+              <span class="account-signin-icon">Masuk</span>
             </button>
-
-            <div id="accountDropdown" class="dropdown-menu hidden" role="menu">
-              <div class="dropdown-meta">
-                <div id="accountName" class="dropdown-title">Tamu</div>
-                <div id="accountSub" class="dropdown-sub">Belum masuk</div>
-              </div>
-              <div class="dropdown-sep"></div>
-              <button id="menuActionLogin" type="button" class="dropdown-item">
-                Masuk dengan Google
-              </button>
-              <button id="menuActionRegister" type="button" class="dropdown-item hidden">
-                Daftar Akun
-              </button>
-              <button id="menuActionProfile" type="button" class="dropdown-item" disabled>
-                Profil
-              </button>
-              <button id="menuActionAdmin" type="button" class="dropdown-item hidden">
-                Panel Redaksi
-              </button>
-              <div class="dropdown-sep"></div>
-              <button id="menuActionLogout" type="button" class="dropdown-item dropdown-danger hidden">
-                Keluar
-              </button>
-            </div>
+            <div id="accountDropdown" class="dropdown-menu hidden"></div>
           </div>
         </div>
       </div>
     </header>
 
     <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
-    <aside id="sideDrawer" class="side-drawer" aria-label="Navigasi kategori">
+    <aside id="sideDrawer" class="side-drawer" aria-label="Kategori berita">
       <div class="drawer-head">
         <strong>Kategori</strong>
-        <button id="btnDrawerClose" type="button" class="btn-subtle">Tutup</button>
+        <button
+          id="btnCloseDrawer"
+          type="button"
+          class="icon-btn"
+          aria-label="Tutup kategori"
+        >
+          ✕
+        </button>
       </div>
       <div>
-        <div class="drawer-label">Topik</div>
-        <div id="drawerCategories" class="drawer-nav"></div>
-      </div>
-      <div id="drawerAdminSection" class="hidden">
-        <div class="drawer-label">Redaksi</div>
-        <button id="btnDrawerAdmin" type="button" class="drawer-link">Buka Panel Redaksi</button>
+        <div class="drawer-label">Rubrik</div>
+        <div id="drawerNav" class="drawer-nav"></div>
       </div>
     </aside>
 
     <main class="main-layout">
-      <section id="profileModal" class="profile-card hidden" aria-label="Profil pengguna">
+      <section id="profileSection" class="profile-card hidden">
         <div class="profile-head">
-          <h2>Profil Akun</h2>
-          <button id="btnCloseProfile" type="button" class="btn-subtle">Tutup</button>
+          <h2>Profil</h2>
         </div>
-        <div id="profileContent" class="muted">Silakan masuk untuk melihat profil.</div>
+        <p class="muted">Informasi akun aktif ditampilkan di menu akun.</p>
       </section>
 
-      <section id="adminPanel" class="admin-panel hidden" aria-label="Panel redaksi"></section>
+      <section id="adminSection" class="admin-panel hidden"></section>
 
-      <section id="newsFeed" class="feed" aria-live="polite">
-        <div class="skeleton-card">Memuat edisi berita...</div>
+      <section id="newsFeed" class="feed">
+        <div class="skeleton-card">
+          <p class="muted">Memuat edisi berita...</p>
+        </div>
       </section>
     </main>
 
     <div id="editorBackdrop" class="drawer-backdrop hidden"></div>
-    <div
+    <section
       id="editorModal"
       class="editor-modal hidden"
-      role="dialog"
       aria-modal="true"
-      aria-labelledby="editorModalTitle"
+      role="dialog"
     >
       <div class="profile-head">
-        <h2 id="editorModalTitle">Editor</h2>
-        <button id="btnCloseEditorModal" type="button" class="btn-subtle" aria-label="Tutup modal">
+        <h2 id="editorModalTitle">Editor Berita</h2>
+        <button
+          id="btnCloseEditorModal"
+          type="button"
+          class="icon-btn"
+          aria-label="Tutup editor"
+        >
           ✕
         </button>
       </div>
       <form id="editorModalForm">
         <div id="editorModalFields"></div>
         <div class="modal-actions">
-          <button id="btnCancelEditorModal" type="button" class="btn-subtle">Batal</button>
-          <button id="btnSubmitEditorModal" type="submit" class="btn-primary">Simpan</button>
+          <button type="button" id="btnCancelEditorModal" class="btn-subtle">
+            Batal
+          </button>
+          <button type="submit" id="btnSubmitEditorModal" class="btn-primary">
+            Simpan
+          </button>
         </div>
       </form>
-    </div>
+    </section>
 
-<script>
-  window.addEventListener('error', (e) => {
-    const feed = document.getElementById('newsFeed');
-    if (feed) {
-      feed.innerHTML = `<div class="skeleton-card"><p class="muted">JS Error: ${String(e.message || e.filename || 'unknown')}</p></div>`;
-    }
-  });
-  window.addEventListener('unhandledrejection', (e) => {
-    const feed = document.getElementById('newsFeed');
-    if (feed) {
-      feed.innerHTML = `<div class="skeleton-card"><p class="muted">Promise Error: ${String(e.reason?.message || e.reason || 'unknown')}</p></div>`;
-    }
-  });
-</script>
-<script type="module" src="./assets/js/app.js?v=fix1"></script>
+    <script>
+      (function () {
+        function showFeedError(label, detail) {
+          const feed = document.getElementById('newsFeed');
+          if (!feed) return;
+          const text = String(detail || 'Error tidak diketahui');
+          const safe = text
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          feed.innerHTML = `<div class="skeleton-card"><p class="muted"><strong>${label}:</strong> ${safe}</p></div>`;
+        }
 
+        window.addEventListener('error', (event) => {
+          const detail = event?.message
+            ? `${event.message}${event.filename ? ` (${event.filename}:${event.lineno || 0})` : ''}`
+            : event?.filename || 'Gagal memuat skrip';
+          showFeedError('JS Error', detail);
+        });
 
-
-    
-    <script type="module" src="./assets/js/app.js"></script>
+        window.addEventListener('unhandledrejection', (event) => {
+          const reason = event?.reason;
+          const detail = reason?.message || reason || 'Promise ditolak';
+          showFeedError('Promise Error', detail);
+        });
+      })();
+    </script>
+    <script type="module" src="./assets/js/app.js?v=20261231"></script>
   </body>
 </html>

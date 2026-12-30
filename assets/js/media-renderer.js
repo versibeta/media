@@ -10,9 +10,13 @@ function escapeHtml(value = '') {
 }
 
 function getFrameClass(info) {
-  return info?.source_type === 'tiktok' || info?.source_type === 'instagram'
-    ? 'media-frame media-frame-vertical'
-    : 'media-frame';
+  const type = String(info?.source_type || '').toLowerCase();
+  const isVertical =
+    type === 'tiktok' ||
+    type === 'instagram' ||
+    type === 'reels' ||
+    type === 'shorts';
+  return isVertical ? 'media-frame media-frame-vertical' : 'media-frame';
 }
 
 function renderFallback(container, info, message = '') {
@@ -22,16 +26,24 @@ function renderFallback(container, info, message = '') {
   container.innerHTML = `
     <div class="embed-fallback">
       <p class="muted">${escapeHtml(note)}</p>
-      ${safeUrl !== '#' ? `<a class="btn-subtle" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Buka di Tab Baru</a>` : ''}
+      ${
+        safeUrl !== '#'
+          ? `<a class="btn-subtle" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Buka di Tab Baru</a>`
+          : ''
+      }
     </div>
   `;
 }
 
 function renderResolved(container, info, item = {}) {
   if (info.kind === 'video' && info.embedUrl) {
+    const posterAttr =
+      item?.poster_url && /^https?:\/\//i.test(item.poster_url)
+        ? ` poster="${escapeHtml(item.poster_url)}"`
+        : '';
     container.innerHTML = `
       <div class="media-frame">
-        <video src="${escapeHtml(info.embedUrl)}" ${item?.poster_url && /^https?:\/\//i.test(item.poster_url) ? `poster="${escapeHtml(item.poster_url)}"` : ''} controls playsinline preload="metadata"></video>
+        <video src="${escapeHtml(info.embedUrl)}"${posterAttr} controls playsinline preload="metadata"></video>
       </div>
     `;
     return true;
@@ -40,7 +52,14 @@ function renderResolved(container, info, item = {}) {
   if (info.kind === 'iframe' && info.embedUrl) {
     container.innerHTML = `
       <div class="${getFrameClass(info)}">
-        <iframe src="${escapeHtml(info.embedUrl)}" title="${escapeHtml(info.title || item?.title || `Pratinjau ${info.source_type}`)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+        <iframe
+          src="${escapeHtml(info.embedUrl)}"
+          title="${escapeHtml(info.title || item?.title || `Pratinjau ${info.source_type}`)}"
+          loading="lazy"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          referrerpolicy="strict-origin-when-cross-origin"
+          allowfullscreen
+        ></iframe>
       </div>
     `;
     return true;
@@ -49,7 +68,13 @@ function renderResolved(container, info, item = {}) {
   if (info.kind === 'card' && info.thumbnail) {
     container.innerHTML = `
       <div class="embed-fallback">
-        <img src="${escapeHtml(info.thumbnail)}" alt="${escapeHtml(info.title || item?.title || 'Pratinjau TikTok')}" style="width:100%;max-height:360px;object-fit:cover;border-radius:10px;" referrerpolicy="no-referrer" />
+        <div class="media-frame media-frame-vertical">
+          <img
+            src="${escapeHtml(info.thumbnail)}"
+            alt="${escapeHtml(info.title || item?.title || 'Pratinjau TikTok')}"
+            referrerpolicy="no-referrer"
+          />
+        </div>
         <p class="muted">${escapeHtml(info.title || 'Video TikTok')}</p>
         <a class="btn-subtle" href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka di TikTok</a>
       </div>
@@ -63,11 +88,19 @@ function renderResolved(container, info, item = {}) {
 export function renderMediaPlayer(container, item = {}) {
   if (!container) return;
 
-  const cleanUrl = extractFirstUrl(item?.media_url || '');
+  const rawMedia = String(item?.media_url || '').trim();
+  if (!rawMedia) {
+    delete container.dataset.mediaToken;
+    container.innerHTML = '';
+    return;
+  }
+
+  const cleanUrl = extractFirstUrl(rawMedia);
   const info = detectMediaSource(cleanUrl, item?.source_type || '');
 
   if (info.kind === 'empty' || !info.url) {
-    renderFallback(container, info, 'Belum ada tautan media.');
+    delete container.dataset.mediaToken;
+    container.innerHTML = '';
     return;
   }
 

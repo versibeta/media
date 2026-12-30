@@ -83,6 +83,18 @@ function escapeHtml(value = '') {
     .replace(/'/g, '&#39;');
 }
 
+function toSlug(text = '') {
+  const base = String(text)
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72);
+  const suffix = Date.now().toString(36).slice(-4);
+  return base ? `${base}-${suffix}` : `berita-${suffix}`;
+}
+
 function formatDateId(value) {
   if (!value) return '';
   const d = new Date(value);
@@ -105,13 +117,19 @@ function getNewsSourcePerson(item = {}) {
   );
 }
 
+function hasMedia(item = {}) {
+  return Boolean(String(item.media_url || '').trim());
+}
+
 function normalizeSourceType(item = {}) {
   const raw = String(item.source_type || '').trim().toLowerCase();
-  if (raw) return raw;
+  if (raw && raw !== 'none') return raw;
   const url = String(item.media_url || '').toLowerCase();
+  if (!url) return 'none';
   if (url.includes('tiktok.com')) return 'tiktok';
   if (url.includes('instagram.com/reel') || url.includes('instagram.com/reels')) return 'reels';
   if (url.includes('youtube.com/shorts')) return 'shorts';
+  if (url.includes('youtube.com') || url.includes('youtu.be')) return 'youtube';
   return 'mp4';
 }
 
@@ -159,18 +177,23 @@ async function updateMediaEditorPreview(input, preview, preferredType = '') {
   const controller = new AbortController();
   state.previewAbort = controller;
 
-  const instant = detectMediaSource(input.value, preferredType);
+  const raw = String(input.value || '').trim();
+  if (!raw) {
+    state.lastResolvedMedia = null;
+    renderMediaPreview(preview, detectMediaSource(''), escapeHtml);
+    return;
+  }
+
+  const instant = detectMediaSource(raw, preferredType);
   state.lastResolvedMedia = instant;
   renderMediaPreview(preview, instant, escapeHtml);
-
-  if (!instant.url || instant.kind === 'empty') return;
 
   if (instant.source_type === 'tiktok' && !instant.videoId) {
     preview.insertAdjacentHTML(
       'beforeend',
       `<div class="preview-meta"><span>Mengambil pratinjau TikTok...</span></div>`
     );
-    const resolved = await resolveMediaSource(input.value, controller.signal, preferredType);
+    const resolved = await resolveMediaSource(raw, controller.signal, preferredType);
     if (controller.signal.aborted) return;
     state.lastResolvedMedia = resolved;
     renderMediaPreview(preview, resolved, escapeHtml);
@@ -211,8 +234,8 @@ function openEditorModal(context) {
         </select>
       </label>
       <label>
-        Link atau Teks Share Video (YouTube, Drive, TikTok, IG, FB, MP4)
-        <textarea id="mediaLinkInput" name="media_url" rows="2" placeholder="https://..." required></textarea>
+        Link Video (Opsional — kosongkan jika berita tanpa video)
+        <textarea id="mediaLinkInput" name="media_url" rows="2" placeholder="Opsional: https://..."></textarea>
       </label>
       <div id="mediaLivePreview" class="preview-box"></div>
       <label class="modal-check">
@@ -239,8 +262,8 @@ function openEditorModal(context) {
     el.btnSubmitEditorModal.textContent = 'Save';
     el.editorModalFields.innerHTML = `
       <label>
-        Paste Link atau Teks Share Video (YouTube, Drive, TikTok, IG, FB, MP4)
-        <textarea id="mediaLinkInput" name="media_url" rows="2" placeholder="https://..." required>${escapeHtml(item.media_url || '')}</textarea>
+        Link Video (Kosongkan untuk menghapus video dari berita)
+        <textarea id="mediaLinkInput" name="media_url" rows="2" placeholder="Opsional: https://...">${escapeHtml(item.media_url || '')}</textarea>
       </label>
       <div id="mediaLivePreview" class="preview-box"></div>
     `;
@@ -522,7 +545,8 @@ async function loadFeed() {
 
   for (const item of items) {
     state.newsById.set(item.id, item);
-    const sourceType = normalizeSourceType(item);
+    const mediaPresent = hasMedia(item);
+    const sourceType = mediaPresent ? normalizeSourceType(item) : 'none';
     const rawDate = item.published_at || item.created_at || '';
     const dateLabel = formatDateId(rawDate);
     const sourcePerson = getNewsSourcePerson(item);
@@ -530,22 +554,25 @@ async function loadFeed() {
     const article = document.createElement('article');
     article.className = 'news-card';
     article.innerHTML = `
-      <div class="media-section">
-        <div class="player-slot" data-source="${escapeHtml(sourceType)}"></div>
-        ${
-          isSuper
-            ? `<button type="button" class="section-edit-btn" data-open-editor="media" data-id="${escapeHtml(item.id)}" title="Edit video" aria-label="Edit video">${EDIT_PENCIL_SVG}</button>`
-            : ''
-        }
-      </div>
+      ${
+        mediaPresent
+          ? `<div class="media-section">
+               <div class="player-slot" data-source="${escapeHtml(sourceType)}"></div>
+               ${
+                 isSuper
+                   ? `<button type="button" class="section-edit-btn" data-open-editor="media" data-id="${escapeHtml(item.id)}" title="Edit video" aria-label="Edit video">${EDIT_PENCIL_SVG}</button>`
+                   : ''
+               }
+             </div>`
+          : ''
+      }
 
       <div class="card-topbar">
         <div class="meta">
           ${item.is_pinned ? '<span class="badge-pin">UTAMA</span>' : ''}
           ${isSuper && item.status !== 'published' ? `<span class="badge-pin">${escapeHtml(item.status)}</span>` : ''}
           <span>${escapeHtml(item.category || 'Umum')}</span>
-          <span>•</span>
-          <span>${escapeHtml(sourceType.toUpperCase())}</span>
+          ${mediaPresent ? `<span>•</span><span>${escapeHtml(sourceType.toUpperCase())}</span>` : ''}
           <span>•</span>
           <span>Narasumber: ${escapeHtml(sourcePerson)}</span>
           ${
@@ -554,11 +581,18 @@ async function loadFeed() {
               : ''
           }
         </div>
-        ${
-          isSuper
-            ? `<button type="button" class="btn-subtle" data-action="delete-news" data-id="${escapeHtml(item.id)}">Hapus</button>`
-            : ''
-        }
+        <div style="display:flex;gap:6px;align-items:center;">
+          ${
+            isSuper && !mediaPresent
+              ? `<button type="button" class="btn-subtle" data-open-editor="media" data-id="${escapeHtml(item.id)}">+ Video</button>`
+              : ''
+          }
+          ${
+            isSuper
+              ? `<button type="button" class="btn-subtle" data-action="delete-news" data-id="${escapeHtml(item.id)}">Hapus</button>`
+              : ''
+          }
+        </div>
       </div>
 
       <div class="narration-section">
@@ -588,8 +622,10 @@ async function loadFeed() {
     `;
     el.newsFeed.appendChild(article);
 
-    const playerSlot = article.querySelector('.player-slot');
-    if (playerSlot) renderMediaPlayer(playerSlot, { ...item, source_type: sourceType });
+    if (mediaPresent) {
+      const playerSlot = article.querySelector('.player-slot');
+      if (playerSlot) renderMediaPlayer(playerSlot, { ...item, source_type: sourceType });
+    }
 
     const commentsList = article.querySelector('.comments-list');
     if (commentsList) loadCommentsForNews(item.id, commentsList);
@@ -749,17 +785,12 @@ el.newsFeed?.addEventListener('click', async (e) => {
       const { error } = await setCommentStatus({
         supabase,
         commentId: cid,
-        profile: state.profile,
         status: nextStatus,
       });
       if (error) return alert(`Gagal mengubah status komentar: ${error.message}`);
     } else if (action === 'delete') {
       if (!confirm('Hapus komentar ini?')) return;
-      const { error } = await deleteSimpleComment({
-        supabase,
-        commentId: cid,
-        profile: state.profile,
-      });
+      const { error } = await deleteSimpleComment({ supabase, commentId: cid });
       if (error) return alert(`Gagal hapus komentar: ${error.message}`);
       state.commentsById.delete(cid);
     }
@@ -770,6 +801,30 @@ el.newsFeed?.addEventListener('click', async (e) => {
   }
 });
 
+async function insertNewsWithFallback(payload) {
+  const res = await supabase.from('news').insert(payload);
+  if (!res.error) return res;
+
+  const msg = String(res.error.message || '');
+  const next = { ...payload };
+  let changed = false;
+
+  if (/author_name/i.test(msg) && 'author_name' in next) {
+    delete next.author_name;
+    changed = true;
+  }
+  if (/source_type/i.test(msg) && 'source_type' in next) {
+    delete next.source_type;
+    changed = true;
+  }
+  if (/updated_by/i.test(msg) && 'updated_by' in next) {
+    delete next.updated_by;
+    changed = true;
+  }
+
+  return changed ? supabase.from('news').insert(next) : res;
+}
+
 el.editorModalForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!isSuperUserProfile(state.profile) || !state.modalContext || !supabase) return;
@@ -778,29 +833,40 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
   const fd = new FormData(el.editorModalForm);
 
   if (ctx.mode === 'create-news') {
+    const title = String(fd.get('title') || '').trim();
     const rawInput = String(fd.get('media_url') || '').trim();
-    const detected =
-      state.lastResolvedMedia?.url && rawInput.includes(state.lastResolvedMedia.url)
-        ? state.lastResolvedMedia
-        : await resolveMediaSource(rawInput, null, '');
     const status = String(fd.get('status') || 'published');
     const nowIso = new Date().toISOString();
     const authorName = String(fd.get('author_name') || '').trim();
 
-    const { error } = await supabase.from('news').insert({
-      title: String(fd.get('title') || '').trim(),
+    let mediaUrl = null;
+    let sourceType = 'none';
+    if (rawInput) {
+      const detected =
+        state.lastResolvedMedia?.url && rawInput.includes(state.lastResolvedMedia.url)
+          ? state.lastResolvedMedia
+          : await resolveMediaSource(rawInput, null, '');
+      mediaUrl = detected.url || rawInput;
+      sourceType = detected.source_type || 'mp4';
+    }
+
+    const payload = {
+      title,
+      slug: toSlug(title),
       author_name: authorName || state.profile.full_name || state.profile.email || 'Redaksi',
       category: String(fd.get('category') || 'Umum'),
       status,
       is_pinned: fd.get('is_pinned') === 'on',
-      source_type: detected.source_type,
-      media_url: detected.url || rawInput,
+      source_type: sourceType,
+      media_url: mediaUrl,
       narration: String(fd.get('narration') || ''),
       published_at: status === 'published' ? nowIso : null,
       created_at: nowIso,
       updated_at: nowIso,
       updated_by: state.profile.id,
-    });
+    };
+
+    const { error } = await insertNewsWithFallback(payload);
     if (error) return alert(`Gagal menambah berita: ${error.message}`);
     closeEditorModal();
     await loadFeed();
@@ -810,17 +876,23 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
   if (ctx.mode === 'media') {
     const currentItem = state.newsById.get(ctx.id);
     const rawInput = String(fd.get('media_url') || '').trim();
-    const detected =
-      state.lastResolvedMedia?.url && rawInput.includes(state.lastResolvedMedia.url)
-        ? state.lastResolvedMedia
-        : await resolveMediaSource(rawInput, null, currentItem?.source_type || '');
-    const cleanUrl = detected.url || rawInput;
+
+    let mediaUrl = null;
+    let sourceType = 'none';
+    if (rawInput) {
+      const detected =
+        state.lastResolvedMedia?.url && rawInput.includes(state.lastResolvedMedia.url)
+          ? state.lastResolvedMedia
+          : await resolveMediaSource(rawInput, null, currentItem?.source_type || '');
+      mediaUrl = detected.url || rawInput;
+      sourceType = detected.source_type || 'mp4';
+    }
 
     const { data: updated, error } = await supabase
       .from('news')
       .update({
-        source_type: detected.source_type,
-        media_url: cleanUrl,
+        source_type: sourceType,
+        media_url: mediaUrl,
         updated_at: new Date().toISOString(),
         updated_by: state.profile.id,
       })
@@ -851,7 +923,11 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
     };
     if (authorName) payload.author_name = authorName;
 
-    const { error } = await supabase.from('news').update(payload).eq('id', ctx.id);
+    let { error } = await supabase.from('news').update(payload).eq('id', ctx.id);
+    if (error && /author_name/i.test(error.message || '')) {
+      delete payload.author_name;
+      ({ error } = await supabase.from('news').update(payload).eq('id', ctx.id));
+    }
     if (error) return alert(`Gagal save narasi: ${error.message}`);
     closeEditorModal();
     await loadFeed();
@@ -863,7 +939,6 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
     const { error } = await updateSimpleComment({
       supabase,
       commentId: ctx.id,
-      profile: state.profile,
       body: String(fd.get('body') || ''),
       status: String(fd.get('status') || cached?.status || 'approved'),
     });

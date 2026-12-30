@@ -13,28 +13,30 @@ export function extractFirstUrl(raw = '') {
   }
 }
 
-function normalizeTikTokUrl(url) {
+function safeParseUrl(url) {
   try {
-    const parsed = new URL(url);
-    if (/^(?:vm|vt)\.tiktok\.com$/i.test(parsed.hostname)) {
-      return `https://${parsed.hostname}${parsed.pathname}`;
-    }
-    return parsed.toString();
+    return new URL(url);
   } catch {
-    return url;
+    return null;
   }
 }
 
-function normalizeFacebookWatchUrl(url) {
-  try {
-    const parsed = new URL(url);
-    if (/facebook\.com$/i.test(parsed.hostname) && /\/share\//i.test(parsed.pathname)) {
-      return `https://www.facebook.com${parsed.pathname}`;
-    }
-    return parsed.toString();
-  } catch {
-    return url;
+function normalizeTikTokUrl(url) {
+  const parsed = safeParseUrl(url);
+  if (!parsed) return url;
+  if (/^(?:vm|vt)\.tiktok\.com$/i.test(parsed.hostname)) {
+    return `https://${parsed.hostname}${parsed.pathname}`;
   }
+  return parsed.toString();
+}
+
+function normalizeFacebookWatchUrl(url) {
+  const parsed = safeParseUrl(url);
+  if (!parsed) return url;
+  if (/facebook\.com$/i.test(parsed.hostname) && /\/share\//i.test(parsed.pathname)) {
+    return `https://www.facebook.com${parsed.pathname}`;
+  }
+  return parsed.toString();
 }
 
 export function detectMediaSource(rawUrl = '', preferredType = '') {
@@ -53,7 +55,9 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
     };
   }
 
-  // YouTube (watch, youtu.be, shorts, embed, live)
+  const parsed = safeParseUrl(url);
+  const host = (parsed?.hostname || '').toLowerCase();
+
   const ytMatch = url.match(
     /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/i
   );
@@ -68,10 +72,9 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
     };
   }
 
-  // Google Drive (/file/d/<id>/... atau ?id=<id>)
   const drivePathMatch = url.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i);
-  const driveQueryMatch = url.match(/[?&]id=([A-Za-z0-9_-]+)/i);
-  const driveId = drivePathMatch?.[1] || (/drive\.google\.com/i.test(url) ? driveQueryMatch?.[1] : null);
+  const driveQueryMatch = parsed?.searchParams.get('id');
+  const driveId = drivePathMatch?.[1] || (host.includes('drive.google.com') ? driveQueryMatch : null);
   if (driveId) {
     return {
       source_type: 'drive',
@@ -82,8 +85,7 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
     };
   }
 
-  // Video langsung (.mp4, .webm, .ogg)
-  if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(url)) {
+  if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(parsed?.pathname || url)) {
     return {
       source_type: 'mp4',
       kind: 'video',
@@ -93,8 +95,7 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
     };
   }
 
-  // TikTok (video, photo, short link vm/vt)
-  if (/(?:^|\.)tiktok\.com$|^(?:vm|vt)\.tiktok\.com$/i.test(new URL(url).hostname)) {
+  if (/(?:^|\.)tiktok\.com$\vert{}^(?:vm\vert{}vt)\.tiktok\.com$/i.test(host)) {
     const ttMatch = url.match(/(?:video|photo)\/(\d+)/i);
     const videoId = ttMatch ? ttMatch[1] : null;
     return {
@@ -106,7 +107,6 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
     };
   }
 
-  // Instagram (reel, p, tv, reels)
   const igMatch = url.match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
   if (igMatch) {
     const igCode = igMatch[1];
@@ -119,12 +119,9 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
     };
   }
 
-  // Facebook (watch, /videos/, /reel/, fb.watch, /share/)
-  const fbHost = new URL(url).hostname.toLowerCase();
-  if (fbHost.includes('facebook.com') || fbHost.includes('fb.watch')) {
+  if (host.includes('facebook.com') || host.includes('fb.watch')) {
     const cleanFb = normalizeFacebookWatchUrl(url);
-    const isShortShare =
-      fbHost.includes('fb.watch') || /facebook\.com\/share\//i.test(cleanFb);
+    const isShortShare = host.includes('fb.watch') || /facebook\.com\/share\//i.test(cleanFb);
     return {
       source_type: 'facebook',
       kind: isShortShare ? 'link' : 'iframe',
@@ -151,7 +148,6 @@ export async function resolveMediaSource(rawUrl = '', signal = null, preferredTy
     return base;
   }
 
-  // 1. Coba TikTok oEmbed resmi
   try {
     const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(base.url)}`;
     const res = await fetch(oembedUrl, { signal });
@@ -181,10 +177,9 @@ export async function resolveMediaSource(rawUrl = '', signal = null, preferredTy
       }
     }
   } catch {
-    // Lanjut ke fallback
+    // Abaikan error CORS / jaringan
   }
 
-  // 2. Fallback metadata publik bila CORS mengizinkan
   try {
     const apiUrl = `https://www.tikwm.com/api/?url=${encodeURIComponent(base.url)}`;
     const res = await fetch(apiUrl, { signal });

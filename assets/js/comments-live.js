@@ -6,7 +6,11 @@ export function canManageComment(profile, comment) {
 }
 
 export function isStaffProfile(profile) {
-  return Boolean(profile && !profile.is_banned && (profile.role === 'super_user' || profile.role === 'admin'));
+  return Boolean(
+    profile &&
+      !profile.is_banned &&
+      (profile.role === 'super_user' || profile.role === 'admin')
+  );
 }
 
 export async function fetchCommentsForNews({ supabase, newsId, profile, escapeHtml }) {
@@ -36,7 +40,7 @@ export async function fetchCommentsForNews({ supabase, newsId, profile, escapeHt
 
   if (error) throw error;
 
-  const items = data || [];
+  const items = Array.isArray(data) ? data : [];
   if (!items.length) {
     return { items, html: `<p class="comment-note">Belum ada komentar.</p>` };
   }
@@ -50,7 +54,7 @@ export async function fetchCommentsForNews({ supabase, newsId, profile, escapeHt
           : '';
       const actions = canManageComment(profile, c)
         ? `
-          <div class="comment-actions" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+          <div class="comment-actions">
             <button type="button" class="btn-subtle" data-c-action="edit" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Edit</button>
             <button type="button" class="btn-subtle" data-c-action="delete" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Hapus</button>
           </div>
@@ -72,6 +76,7 @@ export async function fetchCommentsForNews({ supabase, newsId, profile, escapeHt
 
 export async function postLiveComment({ supabase, newsId, userId, body }) {
   const cleanBody = String(body || '').trim();
+  if (!userId) return { error: new Error('Pengguna belum masuk') };
   if (!cleanBody) return { error: new Error('Komentar kosong') };
 
   return supabase.from('comments').insert({
@@ -83,8 +88,12 @@ export async function postLiveComment({ supabase, newsId, userId, body }) {
 }
 
 export async function updateLiveComment({ supabase, commentId, profile, body, status }) {
+  const cleanBody = String(body || '').trim();
+  if (!profile?.id) return { error: new Error('Profil tidak valid') };
+  if (!cleanBody) return { error: new Error('Komentar kosong') };
+
   const payload = {
-    body: String(body || '').trim(),
+    body: cleanBody,
     updated_at: new Date().toISOString(),
     updated_by: profile.id,
   };

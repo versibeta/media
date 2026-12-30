@@ -152,6 +152,25 @@
       </form>
     </div>
 
+<script>
+  window.addEventListener('error', (e) => {
+    const feed = document.getElementById('newsFeed');
+    if (feed) {
+      feed.innerHTML = `<div class="skeleton-card"><p class="muted">JS Error: ${String(e.message || e.filename || 'unknown')}</p></div>`;
+    }
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    const feed = document.getElementById('newsFeed');
+    if (feed) {
+      feed.innerHTML = `<div class="skeleton-card"><p class="muted">Promise Error: ${String(e.reason?.message || e.reason || 'unknown')}</p></div>`;
+    }
+  });
+</script>
+<script type="module" src="./assets/js/app.js?v=fix1"></script>
+
+
+
+    
     <script type="module" src="./assets/js/app.js"></script>
   </body>
 </html>

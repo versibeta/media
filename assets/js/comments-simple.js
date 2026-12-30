@@ -1,3 +1,12 @@
+function defaultEscapeHtml(value = '') {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function formatCommentDateId(value) {
   if (!value) return '';
   const d = new Date(value);
@@ -17,6 +26,7 @@ function isSuper(profile) {
 }
 
 export async function fetchSimpleComments({ supabase, newsId, profile, escapeHtml }) {
+  const esc = typeof escapeHtml === 'function' ? escapeHtml : defaultEscapeHtml;
   const superUser = isSuper(profile);
 
   let q = supabase
@@ -33,7 +43,7 @@ export async function fetchSimpleComments({ supabase, newsId, profile, escapeHtm
   if (error) {
     return {
       items: [],
-      html: `<p class="comment-note">Gagal memuat komentar: ${escapeHtml(error.message)}</p>`,
+      html: `<p class="comment-note">Gagal memuat komentar: ${esc(error.message)}</p>`,
     };
   }
 
@@ -55,10 +65,10 @@ export async function fetchSimpleComments({ supabase, newsId, profile, escapeHtm
         <div class="comment-item">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div>
-              <strong>${escapeHtml(author)}</strong>
+              <strong>${esc(author)}</strong>
               ${
                 dateStr
-                  ? `<span class="muted" style="font-size:0.75rem;"> • ${escapeHtml(dateStr)}</span>`
+                  ? `<span class="muted" style="font-size:0.75rem;"> • ${esc(dateStr)}</span>`
                   : ''
               }
               ${
@@ -69,15 +79,15 @@ export async function fetchSimpleComments({ supabase, newsId, profile, escapeHtm
             </div>
             ${
               superUser
-                ? `<div style="display:flex;gap:6px;">
-                     <button type="button" class="btn-subtle" data-c-action="edit" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Edit</button>
-                     <button type="button" class="btn-subtle" data-c-action="toggle-hide" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}" data-status="${escapeHtml(c.status \vert{}\vert{} 'approved')}">${isHidden ? 'Tampilkan' : 'Sembunyikan'}</button>
-                     <button type="button" class="btn-subtle" data-c-action="delete" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Hapus</button>
+                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+                     <button type="button" class="btn-subtle" data-c-action="edit" data-cid="${esc(c.id)}" data-news-id="${esc(newsId)}">Edit</button>
+                     <button type="button" class="btn-subtle" data-c-action="toggle-hide" data-cid="${esc(c.id)}" data-news-id="${esc(newsId)}" data-status="${esc(c.status || 'approved')}">${isHidden ? 'Tampilkan' : 'Sembunyikan'}</button>
+                     <button type="button" class="btn-subtle" data-c-action="delete" data-cid="${esc(c.id)}" data-news-id="${esc(newsId)}">Hapus</button>
                    </div>`
                 : ''
             }
           </div>
-          <div style="margin-top:4px;white-space:pre-wrap;">${escapeHtml(c.body || '')}</div>
+          <div style="margin-top:4px;white-space:pre-wrap;">${esc(c.body || '')}</div>
         </div>
       `;
     })
@@ -87,6 +97,10 @@ export async function fetchSimpleComments({ supabase, newsId, profile, escapeHtm
 }
 
 export async function postSimpleComment({ supabase, newsId, profile, authorName, body }) {
+  if (!profile?.id) {
+    return { data: null, error: new Error('Pengguna belum masuk') };
+  }
+
   const payload = {
     news_id: newsId,
     user_id: profile.id,

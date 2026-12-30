@@ -265,8 +265,8 @@ function openEditorModal(context) {
       <label>
         Status Komentar
         <select name="status">
-          <option value="approved" ${comment.status === 'approved' ? 'selected' : ''}>approved (tampil)</option>
-          <option value="hidden" ${comment.status === 'hidden' ? 'selected' : ''}>hidden (tersembunyi)</option>
+          <option value="approved" ${comment.status === 'approved' ? 'selected' : ''}>approved</option>
+          <option value="hidden" ${comment.status === 'hidden' ? 'selected' : ''}>hidden</option>
         </select>
       </label>
       <label>
@@ -472,8 +472,7 @@ async function loadFeed() {
   state.newsById.clear();
   el.newsFeed.innerHTML = '';
 
-  const canComment = state.commentsEnabled && !state.profile?.is_banned;
-  const defaultAuthor = state.profile?.full_name || state.profile?.email || '';
+  const canComment = state.commentsEnabled && state.profile && !state.profile.is_banned;
 
   for (const item of items) {
     state.newsById.set(item.id, item);
@@ -521,11 +520,12 @@ async function loadFeed() {
         ${
           canComment
             ? `<form class="comment-form">
-                 <input name="author_name" value="${escapeHtml(defaultAuthor)}" placeholder="Nama (opsional, default: Tamu)" />
                  <input name="body" placeholder="Tulis komentar..." required />
                  <button type="submit" class="btn-primary">Kirim</button>
                </form>`
-            : `<p class="comment-note">Komentar sedang ditutup.</p>`
+            : `<p class="comment-note">${
+                state.commentsEnabled ? 'Login Google untuk mengirim komentar.' : 'Komentar sedang ditutup.'
+              }</p>`
         }
       </div>
     `;
@@ -560,7 +560,7 @@ async function loadCommentsForNews(newsId, targetEl) {
     targetEl.innerHTML = html;
   } catch (err) {
     console.warn('loadCommentsForNews error:', err);
-    targetEl.innerHTML = `<p class="comment-note">Komentar belum dapat dimuat: ${escapeHtml(err?.message || 'akses ditolak')}</p>`;
+    targetEl.innerHTML = `<p class="comment-note">Komentar belum dapat dimuat.</p>`;
   }
 }
 
@@ -654,32 +654,6 @@ el.newsFeed?.addEventListener('click', async (e) => {
   }
 
   if (!supabase) return;
-
-  const replyBtn = e.target.closest('[data-c-action="reply"]');
-  if (replyBtn) {
-    if (!state.commentsEnabled || state.profile?.is_banned) return;
-    const cid = replyBtn.dataset.cid;
-    const newsId = replyBtn.dataset.newsId;
-    const box = el.newsFeed.querySelector(`.comments-box[data-news-id="${CSS.escape(newsId)}"]`);
-    const slot = box?.querySelector(`.reply-form-slot[data-reply-for="${CSS.escape(cid)}"]`);
-    if (!slot) return;
-
-    if (slot.innerHTML.trim()) {
-      slot.innerHTML = '';
-      return;
-    }
-
-    const defaultAuthor = escapeHtml(state.profile?.full_name || state.profile?.email || '');
-    slot.innerHTML = `
-      <form class="comment-form reply-form" data-parent-id="${escapeHtml(cid)}" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
-        <input name="author_name" value="${defaultAuthor}" placeholder="Nama (opsional)" />
-        <input name="body" placeholder="Tulis balasan..." required />
-        <button type="submit" class="btn-primary">Balas</button>
-      </form>
-    `;
-    return;
-  }
-
   const isSuper = isSuperUserProfile(state.profile);
 
   const openBtn = e.target.closest('[data-open-editor]');
@@ -844,13 +818,11 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
 
 el.newsFeed?.addEventListener('submit', async (e) => {
   const form = e.target.closest('.comment-form');
-  if (!form || !state.commentsEnabled || state.profile?.is_banned || !supabase) return;
+  if (!form || !state.profile || state.profile.is_banned || !supabase) return;
   e.preventDefault();
 
   const body = String(form.elements.body?.value || '').trim();
   if (!body) return;
-  const authorName = String(form.elements.author_name?.value || '').trim();
-  const parentId = form.dataset.parentId || null;
 
   const box = form.closest('.comments-box');
   const newsId = box?.dataset.newsId;
@@ -860,16 +832,15 @@ el.newsFeed?.addEventListener('submit', async (e) => {
     supabase,
     newsId,
     profile: state.profile,
-    authorName,
+    authorName: '',
     body,
-    parentId,
   });
 
   if (error) {
     return alert(`Gagal mengirim komentar: ${error.message}`);
   }
 
-  if (form.elements.body) form.elements.body.value = '';
+  form.reset();
   const listEl = box.querySelector('.comments-list');
   if (listEl) await loadCommentsForNews(newsId, listEl);
 });

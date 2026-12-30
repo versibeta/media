@@ -558,8 +558,9 @@ async function loadCommentsForNews(newsId, targetEl) {
       state.commentsById.set(c.id, { ...c, news_id: c.news_id || newsId });
     }
     targetEl.innerHTML = html;
-  } catch {
-    targetEl.innerHTML = `<p class="comment-note">Komentar belum dapat dimuat.</p>`;
+  } catch (err) {
+    console.warn('loadCommentsForNews error:', err);
+    targetEl.innerHTML = `<p class="comment-note">Komentar belum dapat dimuat: ${escapeHtml(err?.message || 'akses ditolak')}</p>`;
   }
 }
 
@@ -653,6 +654,32 @@ el.newsFeed?.addEventListener('click', async (e) => {
   }
 
   if (!supabase) return;
+
+  const replyBtn = e.target.closest('[data-c-action="reply"]');
+  if (replyBtn) {
+    if (!state.commentsEnabled || state.profile?.is_banned) return;
+    const cid = replyBtn.dataset.cid;
+    const newsId = replyBtn.dataset.newsId;
+    const box = el.newsFeed.querySelector(`.comments-box[data-news-id="${CSS.escape(newsId)}"]`);
+    const slot = box?.querySelector(`.reply-form-slot[data-reply-for="${CSS.escape(cid)}"]`);
+    if (!slot) return;
+
+    if (slot.innerHTML.trim()) {
+      slot.innerHTML = '';
+      return;
+    }
+
+    const defaultAuthor = escapeHtml(state.profile?.full_name || state.profile?.email || '');
+    slot.innerHTML = `
+      <form class="comment-form reply-form" data-parent-id="${escapeHtml(cid)}" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+        <input name="author_name" value="${defaultAuthor}" placeholder="Nama (opsional)" />
+        <input name="body" placeholder="Tulis balasan..." required />
+        <button type="submit" class="btn-primary">Balas</button>
+      </form>
+    `;
+    return;
+  }
+
   const isSuper = isSuperUserProfile(state.profile);
 
   const openBtn = e.target.closest('[data-open-editor]');
@@ -823,6 +850,7 @@ el.newsFeed?.addEventListener('submit', async (e) => {
   const body = String(form.elements.body?.value || '').trim();
   if (!body) return;
   const authorName = String(form.elements.author_name?.value || '').trim();
+  const parentId = form.dataset.parentId || null;
 
   const box = form.closest('.comments-box');
   const newsId = box?.dataset.newsId;
@@ -834,13 +862,14 @@ el.newsFeed?.addEventListener('submit', async (e) => {
     profile: state.profile,
     authorName,
     body,
+    parentId,
   });
 
   if (error) {
     return alert(`Gagal mengirim komentar: ${error.message}`);
   }
 
-  form.elements.body.value = '';
+  if (form.elements.body) form.elements.body.value = '';
   const listEl = box.querySelector('.comments-list');
   if (listEl) await loadCommentsForNews(newsId, listEl);
 });

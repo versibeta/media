@@ -32,7 +32,8 @@
   right: 0;
 }
 
-.modal-backdrop {
+.modal-backdrop,
+#editorBackdrop {
   position: fixed;
   inset: 0;
   background: rgba(20, 24, 31, 0.58);
@@ -40,23 +41,28 @@
   z-index: 80;
 }
 
-.modal-dialog {
+.modal-dialog,
+#editorModal.editor-modal {
   position: fixed;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(560px, calc(100vw - 28px));
-  max-height: calc(100vh - 48px);
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 36px);
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   background: var(--surface);
+  color: var(--ink);
   border: 1px solid var(--rule);
   border-radius: 16px;
-  padding: 20px;
+  padding: 18px;
   box-shadow: 0 24px 60px rgba(20, 24, 31, 0.28);
   z-index: 90;
 }
 
-.modal-head {
+.modal-head,
+#editorModal .profile-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -64,57 +70,74 @@
   margin-bottom: 14px;
 }
 
-.modal-head h3 {
+.modal-head h3,
+#editorModal .profile-head h2 {
   margin: 0;
   font-family: 'Fraunces', Georgia, serif;
   font-size: 1.2rem;
 }
 
-.modal-form {
+.modal-form,
+#editorModalForm {
   display: grid;
   gap: 14px;
 }
 
-.modal-fields {
+.modal-fields,
+#editorModalFields {
   display: grid;
   gap: 12px;
 }
 
-.modal-fields label {
+.modal-fields label,
+#editorModalFields label {
   display: grid;
   gap: 6px;
   font-size: 0.88rem;
   font-weight: 600;
+  color: var(--ink);
 }
 
 .modal-fields input,
 .modal-fields select,
-.modal-fields textarea {
+.modal-fields textarea,
+#editorModalFields input,
+#editorModalFields select,
+#editorModalFields textarea {
   width: 100%;
+  min-width: 0;
   border: 1px solid var(--rule);
   border-radius: 10px;
   padding: 10px 12px;
   background: var(--surface);
+  color: var(--ink);
   font-weight: 400;
   font-family: inherit;
 }
 
-.modal-check {
+.modal-check,
+#editorModalFields .modal-check {
   display: flex !important;
   align-items: center;
   gap: 8px;
   font-weight: 500 !important;
 }
 
-.modal-check input {
+.modal-check input,
+#editorModalFields .modal-check input {
   width: auto !important;
 }
 
 .modal-actions {
+  position: sticky;
+  bottom: 0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
+  padding-top: 10px;
+  background: var(--surface);
+  border-top: 1px solid var(--rule);
 }
 
 .preview-box {
@@ -126,9 +149,12 @@
 }
 
 .preview-box iframe,
-.preview-box video {
+.preview-box video,
+.preview-box img {
   width: 100%;
   aspect-ratio: 16 / 9;
+  max-height: 240px;
+  object-fit: cover;
   display: block;
   border: 0;
 }
@@ -149,4 +175,14 @@
   color: var(--accent);
   font-weight: 600;
   text-decoration: none;
+}
+
+@media (max-width: 640px) {
+  .modal-dialog,
+  #editorModal.editor-modal {
+    width: calc(100vw - 16px);
+    max-height: calc(100vh - 24px);
+    padding: 14px;
+    border-radius: 14px;
+  }
 }

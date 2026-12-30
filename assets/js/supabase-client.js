@@ -1,11 +1,12 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const DEFAULT_SUPABASE_URL = '';
-const DEFAULT_SUPABASE_ANON_KEY = '';
+// Isi langsung URL & anon key proyek Supabase kamu di sini
+const SUPABASE_URL = 'https://ftptfbgedkmxalaarfak.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_MXWgT8BZUywM82IkehZmiQ_LItMKjAg';
 
 let cachedClient = null;
 
-function readConfig() {
+function resolveConfig() {
   const win = typeof window !== 'undefined' ? window : {};
   const metaUrl =
     document.querySelector('meta[name="supabase-url"]')?.getAttribute('content') || '';
@@ -17,18 +18,16 @@ function readConfig() {
       win.SUPABASE_URL ||
       win.__SUPABASE_CONFIG__?.url ||
       metaUrl ||
-      localStorage.getItem('supabase_url') ||
-      DEFAULT_SUPABASE_URL ||
+      SUPABASE_URL ||
       ''
   ).trim();
 
   const anonKey = String(
     win.__SUPABASE_ANON_KEY__ ||
-      win.SUPABASE_ANON_KEY__ ||
+      win.SUPABASE_ANON_KEY ||
       win.__SUPABASE_CONFIG__?.anonKey ||
       metaKey ||
-      localStorage.getItem('supabase_anon_key') ||
-      DEFAULT_SUPABASE_ANON_KEY ||
+      SUPABASE_ANON_KEY ||
       ''
   ).trim();
 
@@ -44,11 +43,12 @@ export async function getSupabaseClient() {
     return cachedClient;
   }
 
-  const { url, anonKey } = readConfig();
-  if (!url || !anonKey) {
-    throw new Error(
-      'Konfigurasi Supabase (URL / anon key) belum diisi di supabase-client.js atau index.html'
-    );
+  const { url, anonKey } = resolveConfig();
+  if (!url || !url.startsWith('https://') || url.includes('PROJECT_REF')) {
+    throw new Error('SUPABASE_URL belum diisi dengan URL proyek yang valid.');
+  }
+  if (!anonKey || anonKey.includes('PASTE_SUPABASE_ANON_KEY_HERE')) {
+    throw new Error('SUPABASE_ANON_KEY belum diisi.');
   }
 
   cachedClient = createClient(url, anonKey, {
@@ -62,3 +62,5 @@ export async function getSupabaseClient() {
   window.__supabaseClient = cachedClient;
   return cachedClient;
 }
+
+export const supabase = await getSupabaseClient();

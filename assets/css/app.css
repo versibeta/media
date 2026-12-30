@@ -503,3 +503,92 @@ button {
     flex-direction: column;
   }
 }
+
+
+.role-icon-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--pin-bg);
+  color: var(--pin-ink);
+  border: 1px solid rgba(15, 76, 129, 0.2);
+}
+
+.media-section,
+.narration-section {
+  position: relative;
+}
+
+.section-edit-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 5;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(20, 24, 31, 0.1);
+}
+
+.section-edit-btn:hover {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+
+.narration-section .section-edit-btn {
+  top: 0;
+  right: 0;
+}
+
+.inline-editor {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--rule);
+  background: var(--surface-soft);
+  display: grid;
+  gap: 10px;
+}
+
+.inline-editor label {
+  display: grid;
+  gap: 5px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.inline-editor input,
+.inline-editor select,
+.inline-editor textarea {
+  width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 9px 11px;
+  background: var(--surface);
+  font-weight: 400;
+}
+
+.inline-editor-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.card-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+}
+

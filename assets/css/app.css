@@ -351,6 +351,15 @@ body.drawer-open {
   background: #111318;
 }
 
+.player-slot[data-source='tiktok'],
+.player-slot[data-source='reels'],
+.player-slot[data-source='shorts'] {
+  aspect-ratio: 9 / 16;
+  max-width: 420px;
+  min-height: 360px;
+  margin: 0 auto;
+}
+
 .player-slot > *,
 .player-slot iframe,
 .player-slot video,
@@ -508,6 +517,13 @@ body.drawer-open {
   .account-trigger {
     padding: 3px 6px 3px 3px;
     gap: 4px;
+  }
+
+  .player-slot[data-source='tiktok'],
+  .player-slot[data-source='reels'],
+  .player-slot[data-source='shorts'] {
+    max-width: 100%;
+    min-height: 420px;
   }
 
   .news-card,

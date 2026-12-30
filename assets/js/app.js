@@ -1,6 +1,7 @@
 import { supabase, signInWithGoogle, signOut, getSessionAndProfile } from './supabase-client.js';
 import { renderMediaPlayer } from './media-renderer.js';
 import { mountAdminPanel } from './admin-panel.js';
+import { detectMediaSource, renderMediaPreview } from './media-editor.js';
 
 const state = {
   category: 'Semua',
@@ -9,7 +10,7 @@ const state = {
   profile: null,
   newsById: new Map(),
   commentsById: new Map(),
-  modalContext: null, // { mode: 'media' | 'narration' | 'comment', id: string, newsId?: string }
+  modalContext: null,
 };
 
 const el = {
@@ -103,26 +104,22 @@ function openEditorModal(context) {
   if (!isSuperUserProfile(state.profile)) return;
   state.modalContext = context;
 
-  const types = ['youtube', 'drive', 'tiktok', 'instagram', 'facebook', 'mp4'];
-
   if (context.mode === 'media') {
     const item = state.newsById.get(context.id);
     if (!item) return;
-    el.editorModalTitle.textContent = 'Edit Video & Sumber Media';
+    el.editorModalTitle.textContent = 'Edit Video';
+    el.btnSubmitEditorModal.textContent = 'Save';
     el.editorModalFields.innerHTML = `
       <label>
-        Sumber Video
-        <select name="source_type">
-          ${types
-            .map((t) => `<option value="${t}" ${item.source_type === t ? 'selected' : ''}>${t.toUpperCase()}</option>`)
-            .join('')}
-        </select>
+        Paste Link Video (YouTube, Drive, TikTok, IG, FB, MP4)
+        <input id="mediaLinkInput" name="media_url" type="url" value="${escapeHtml(item.media_url || '')}" placeholder="https://..." required />
       </label>
-      <label>
-        URL Video / Media
-        <input name="media_url" type="url" value="${escapeHtml(item.media_url || '')}" required />
-      </label>
+      <div id="mediaLivePreview" class="preview-box"></div>
     `;
+    const input = document.getElementById('mediaLinkInput');
+    const preview = document.getElementById('mediaLivePreview');
+    renderMediaPreview(preview, input.value, escapeHtml);
+    input.addEventListener('input', () => renderMediaPreview(preview, input.value, escapeHtml));
   } else if (context.mode === 'narration') {
     const item = state.newsById.get(context.id);
     if (!item) return;
@@ -130,6 +127,7 @@ function openEditorModal(context) {
       ? state.categories
       : [item.category, ...state.categories].filter(Boolean);
     el.editorModalTitle.textContent = 'Edit Judul & Narasi Berita';
+    el.btnSubmitEditorModal.textContent = 'Save';
     el.editorModalFields.innerHTML = `
       <label>
         Judul
@@ -163,6 +161,7 @@ function openEditorModal(context) {
     const comment = state.commentsById.get(context.id);
     if (!comment) return;
     el.editorModalTitle.textContent = 'Edit Komentar';
+    el.btnSubmitEditorModal.textContent = 'Save';
     el.editorModalFields.innerHTML = `
       <label>
         Status Moderasi
@@ -342,13 +341,13 @@ async function loadFeed() {
         <div class="player-slot"></div>
         ${
           isSuper
-            ? `<button type="button" class="section-edit-btn" data-open-editor="media" data-id="${escapeHtml(item.id)}" title="Edit video &amp; sumber" aria-label="Edit video &amp; sumber">${EDIT_PENCIL_SVG}</button>`
+            ? `<button type="button" class="section-edit-btn" data-open-editor="media" data-id="${escapeHtml(item.id)}" title="Edit video" aria-label="Edit video">${EDIT_PENCIL_SVG}</button>`
             : ''
         }
       </div>
 
       <div class="card-topbar">
-        <div class="meta" style="margin-top:0;">
+        <div class="meta">
           ${item.is_pinned ? '<span class="badge-pin">UTAMA</span>' : ''}
           ${isSuper && item.status !== 'published' ? `<span class="badge-pin">${escapeHtml(item.status)}</span>` : ''}
           <span>${escapeHtml(item.category || 'Umum')}</span>
@@ -540,10 +539,7 @@ el.newsFeed?.addEventListener('click', async (e) => {
   if (openBtn) {
     e.preventDefault();
     e.stopPropagation();
-    openEditorModal({
-      mode: openBtn.dataset.openEditor,
-      id: openBtn.dataset.id,
-    });
+    openEditorModal({ mode: openBtn.dataset.openEditor, id: openBtn.dataset.id });
     return;
   }
 
@@ -594,16 +590,18 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
   const fd = new FormData(el.editorModalForm);
 
   if (ctx.mode === 'media') {
+    const rawUrl = String(fd.get('media_url') || '').trim();
+    const detected = detectMediaSource(rawUrl);
     const { error } = await supabase
       .from('news')
       .update({
-        source_type: String(fd.get('source_type') || 'youtube'),
-        media_url: String(fd.get('media_url') || '').trim(),
+        source_type: detected.source_type,
+        media_url: rawUrl,
         updated_at: new Date().toISOString(),
         updated_by: state.profile.id,
       })
       .eq('id', ctx.id);
-    if (error) return alert(`Gagal simpan video: ${error.message}`);
+    if (error) return alert(`Gagal save video: ${error.message}`);
     closeEditorModal();
     await loadFeed();
     return;
@@ -622,7 +620,7 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
         updated_by: state.profile.id,
       })
       .eq('id', ctx.id);
-    if (error) return alert(`Gagal simpan narasi: ${error.message}`);
+    if (error) return alert(`Gagal save narasi: ${error.message}`);
     closeEditorModal();
     await loadFeed();
     return;
@@ -638,7 +636,7 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
         updated_by: state.profile.id,
       })
       .eq('id', ctx.id);
-    if (error) return alert(`Gagal simpan komentar: ${error.message}`);
+    if (error) return alert(`Gagal save komentar: ${error.message}`);
 
     const cached = state.commentsById.get(ctx.id);
     const targetNewsId = ctx.newsId || cached?.news_id;

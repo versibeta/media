@@ -1,103 +1,106 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-function readConfig() {
-  const winCfg = typeof window !== 'undefined' ? window.__SUPABASE_CONFIG__ || {} : {};
-  const metaUrl =
-    typeof document !== 'undefined'
-      ? document.querySelector('meta[name="supabase-url"]')?.getAttribute('content') || ''
-      : '';
-  const metaKey =
-    typeof document !== 'undefined'
-      ? document.querySelector('meta[name="supabase-anon-key"]')?.getAttribute('content') || ''
-      : '';
-
-  const url = String(winCfg.url || metaUrl || '').trim();
-  const anonKey = String(winCfg.anonKey || metaKey || '').trim();
-
-  return { url, anonKey };
+function readMetaContent(name) {
+  if (typeof document === 'undefined') return '';
+  return document.querySelector(`meta[name="${name}"]`)?.getAttribute('content')?.trim() || '';
 }
 
-const { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY } = readConfig();
+const runtimeConfig = typeof window !== 'undefined' ? window.__SUPABASE_CONFIG__ || {} : {};
 
-if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+const SUPABASE_URL =
+  String(runtimeConfig.url || '').trim() ||
+  readMetaContent('supabase-url') ||
+  'https://ftptfbgedkmxalaarfak.supabase.co';
+
+const SUPABASE_ANON_KEY =
+  String(runtimeConfig.anonKey || '').trim() ||
+  readMetaContent('supabase-anon-key') ||
+  'sb_publishable_MXWgT8BZUywM82IkehZmiQ_LItMKjAg';
+
+if (
+  SUPABASE_URL.includes('PROJECT_REF') ||
+  SUPABASE_ANON_KEY === 'ANON_KEY_KAMU' ||
+  !SUPABASE_URL ||
+  !SUPABASE_ANON_KEY
+) {
   console.warn(
-    '[supabase-client] SUPABASE_URL atau SUPABASE_ANON_KEY belum diisi. Isi <meta name="supabase-url"> dan <meta name="supabase-anon-key"> di index.html.'
+    '[supabase-client] Isi SUPABASE_URL dan SUPABASE_ANON_KEY sebelum menjalankan aplikasi.'
   );
 }
 
-export const supabase =
-  SUPABASE_URL && SUPABASE_ANON_KEY
-    ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-        auth: {
-          persistSession: true,
-          autoRefreshToken: true,
-          detectSessionInUrl: true,
-        },
-      })
-    : null;
+export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+  },
+});
 
-export async function signInWithGoogle(redirectTo) {
-  if (!supabase) {
-    return { data: null, error: new Error('Supabase belum dikonfigurasi.') };
-  }
+export function getDefaultRedirectUrl() {
+  if (typeof window === 'undefined') return '/';
+  return `${window.location.origin}${window.location.pathname || '/'}`;
+}
 
-  const target =
-    redirectTo ||
-    (typeof window !== 'undefined' ? `${window.location.origin}/` : undefined);
-
-  return supabase.auth.signInWithOAuth({
+export async function signInWithGoogle(redirectTo = getDefaultRedirectUrl()) {
+  const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: target },
+    options: {
+      redirectTo,
+      queryParams: {
+        prompt: 'select_account',
+      },
+    },
   });
+  if (error) {
+    console.error('[supabase-client] signInWithGoogle error:', error);
+    alert(`Gagal memulai login Google: ${error.message}`);
+  }
+  return { data, error };
 }
 
 export async function signOut() {
-  if (!supabase) return { error: null };
-  try {
-    return await supabase.auth.signOut();
-  } catch (error) {
+  const { error } = await supabase.auth.signOut();
+  if (error) {
     console.warn('[supabase-client] signOut error:', error);
-    return { error };
   }
+  return { error };
+}
+
+export async function fetchProfileByUserId(userId) {
+  if (!userId) return null;
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, email, full_name, avatar_url, role, is_banned')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (error) {
+    console.warn('[supabase-client] fetchProfileByUserId error:', error);
+    return null;
+  }
+
+  return data || null;
 }
 
 export async function getSessionAndProfile() {
-  if (!supabase) {
-    return { session: null, profile: null };
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) {
+    console.warn('[supabase-client] getSession error:', sessionError);
+    return { session: null, user: null, profile: null };
   }
 
-  let session = null;
-  try {
-    const { data, error } = await supabase.auth.getSession();
-    if (error) {
-      console.warn('[supabase-client] getSession error:', error.message);
-    }
-    session = data?.session ?? null;
-  } catch (err) {
-    console.warn('[supabase-client] getSession exception:', err);
-    return { session: null, profile: null };
-  }
-
-  const user = session?.user;
+  const session = sessionData?.session ?? null;
+  const user = session?.user ?? null;
   if (!user) {
-    return { session: null, profile: null };
+    return { session: null, user: null, profile: null };
   }
 
-  try {
-    const { data: profile, error } = await supabase
-      .from('profiles')
-      .select('id, email, full_name, avatar_url, role, is_banned')
-      .eq('id', user.id)
-      .maybeSingle();
+  const profile = await fetchProfileByUserId(user.id);
+  return { session, user, profile };
+}
 
-    if (error) {
-      console.warn('[supabase-client] profiles query error:', error.message);
-      return { session, profile: null };
-    }
-
-    return { session, profile: profile ?? null };
-  } catch (err) {
-    console.warn('[supabase-client] profiles exception:', err);
-    return { session, profile: null };
-  }
+export async function getCurrentProfile() {
+  const { profile } = await getSessionAndProfile();
+  return profile;
 }

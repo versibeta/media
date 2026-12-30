@@ -1,57 +1,52 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FixWeb Media — media.fixweb.id</title>
-  <meta name="repo" content="https://github.com/versibeta/media" />
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #071124;
-      --card: #0e1e3d;
-      --text: #e6eefc;
-      --muted: #9db0d1;
-      --accent: #00c8ff;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: 24px;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-    }
-    main {
-      width: 100%;
-      max-width: 520px;
-      padding: 28px;
-      border-radius: 16px;
-      background: var(--card);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-    h1 { margin: 0 0 8px; font-size: 1.4rem; }
-    p { margin: 0 0 16px; color: var(--muted); line-height: 1.5; }
-    code { color: var(--accent); }
-    .meta {
-      font-size: 0.875rem;
-      padding: 12px 14px;
-      border-radius: 10px;
-      background: rgba(0, 0, 0, 0.25);
-    }
-  </style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>media.fixweb.id — Dispatch Video &amp; Narasi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./assets/css/media-renderer.css" />
+  <link rel="stylesheet" href="./assets/css/app.css" />
 </head>
 <body>
-  <main>
-    <h1>media.fixweb.id</h1>
-    <p>Placeholder awal untuk menghubungkan repositori <code>versibeta/media</code> ke Netlify.</p>
-    <div class="meta">
-      Repo: <code>versibeta/media</code><br />
-      Target folder: <code>upload/</code>, <code>covers/</code>, <code>share/</code>
+  <header class="site-header">
+    <div class="wrap topbar">
+      <div class="brand-group">
+        <a class="brand" href="./">media.fixweb.id</a>
+        <span class="brand-tag">Video &amp; Narasi</span>
+      </div>
+      <div class="auth-box">
+        <span id="authStatus" class="auth-pill hidden"></span>
+        <button id="btnAdminToggle" class="btn btn-subtle hidden" type="button">Redaksi</button>
+        <button id="btnLoginGoogle" class="btn btn-primary" type="button">Masuk Google</button>
+        <button id="btnLogout" class="btn btn-subtle hidden" type="button">Keluar</button>
+      </div>
     </div>
+    <div class="wrap nav-strip">
+      <nav id="categoryChips" class="filters" aria-label="Filter kategori"></nav>
+    </div>
+  </header>
+
+  <main class="wrap main-layout">
+    <section id="adminPanel" class="admin-panel hidden" aria-label="Panel Redaksi Admin"></section>
+
+    <section id="newsFeed" class="feed" aria-live="polite">
+      <div class="skeleton-card">Memuat edisi berita...</div>
+    </section>
   </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <span>media.fixweb.id</span>
+      <span class="muted">Edisi awal • Multi-sumber video &amp; narasi</span>
+    </div>
+  </footer>
+
+  <script type="module" src="./assets/js/app.js"></script>
 </body>
 </html>

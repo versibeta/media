@@ -1,5 +1,12 @@
 import { renderMediaPlayer } from './media-renderer.js';
 import { detectMediaSource, resolveMediaSource, renderMediaPreview } from './media-editor.js';
+import {
+  canManageComment,
+  fetchCommentsForNews,
+  postLiveComment,
+  updateLiveComment,
+  deleteLiveComment,
+} from './comments-live.js';
 
 const state = {
   category: 'Semua',
@@ -137,7 +144,14 @@ async function updateMediaEditorPreview(input, preview, preferredType = '') {
 }
 
 function openEditorModal(context) {
-  if (!isSuperUserProfile(state.profile)) return;
+  const isSuper = isSuperUserProfile(state.profile);
+  if (context.mode === 'comment') {
+    const comment = state.commentsById.get(context.id);
+    if (!comment || !canManageComment(state.profile, comment)) return;
+  } else if (!isSuper) {
+    return;
+  }
+
   state.modalContext = context;
   state.lastResolvedMedia = null;
 
@@ -255,14 +269,18 @@ function openEditorModal(context) {
     el.editorModalTitle.textContent = 'Edit Komentar';
     el.btnSubmitEditorModal.textContent = 'Save';
     el.editorModalFields.innerHTML = `
-      <label>
-        Status Moderasi
-        <select name="status">
-          <option value="approved" ${comment.status === 'approved' ? 'selected' : ''}>approved</option>
-          <option value="pending" ${comment.status === 'pending' ? 'selected' : ''}>pending</option>
-          <option value="hidden" ${comment.status === 'hidden' ? 'selected' : ''}>hidden</option>
-        </select>
-      </label>
+      ${
+        isSuper
+          ? `<label>
+               Status Moderasi
+               <select name="status">
+                 <option value="approved" ${comment.status === 'approved' ? 'selected' : ''}>approved</option>
+                 <option value="pending" ${comment.status === 'pending' ? 'selected' : ''}>pending</option>
+                 <option value="hidden" ${comment.status === 'hidden' ? 'selected' : ''}>hidden</option>
+               </select>
+             </label>`
+          : ''
+      }
       <label>
         Isi Komentar
         <textarea name="body" rows="4" required>${escapeHtml(comment.body || '')}</textarea>
@@ -405,7 +423,7 @@ async function syncAuthUI() {
 
   if (!isSuper) {
     el.adminPanel?.classList.add('hidden');
-    closeEditorModal();
+    if (state.modalContext?.mode !== 'comment') closeEditorModal();
   } else if (el.adminPanel && !el.adminPanel.classList.contains('hidden')) {
     await adminController.refreshAdmin();
   }
@@ -533,56 +551,23 @@ async function loadFeed() {
 
 async function loadCommentsForNews(newsId, targetEl) {
   if (!supabase) return;
-  const isSuper = isSuperUserProfile(state.profile);
 
   try {
-    let q = supabase
-      .from('comments')
-      .select('id, news_id, body, status, profiles(full_name)')
-      .eq('news_id', newsId)
-      .order('created_at', { ascending: false });
+    const { items, html } = await withTimeout(
+      fetchCommentsForNews({
+        supabase,
+        newsId,
+        profile: state.profile,
+        escapeHtml,
+      }),
+      8000,
+      'komentar'
+    );
 
-    if (!isSuper) q = q.eq('status', 'approved');
-    let { data, error } = await withTimeout(q, 8000, 'komentar');
-
-    if (error) {
-      let fb = supabase
-        .from('comments')
-        .select('id, news_id, body, status')
-        .eq('news_id', newsId)
-        .order('created_at', { ascending: false });
-      if (!isSuper) fb = fb.eq('status', 'approved');
-      data = (await withTimeout(fb, 8000, 'komentar')).data;
-    }
-
-    for (const c of data || []) {
+    for (const c of items) {
       state.commentsById.set(c.id, { ...c, news_id: c.news_id || newsId });
     }
-
-    targetEl.innerHTML = data?.length
-      ? data
-          .map((c) => {
-            const statusTag =
-              isSuper && c.status !== 'approved'
-                ? ` <span class="badge-pin">${escapeHtml(c.status)}</span>`
-                : '';
-            const controls = isSuper
-              ? `<div class="comment-actions" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
-                   <button type="button" class="btn-subtle" data-c-action="edit" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Edit</button>
-                   <button type="button" class="btn-subtle" data-c-action="toggle-status" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}" data-status="${escapeHtml(c.status || 'approved')}">
-                     ${c.status === 'approved' ? 'Sembunyikan' : 'Setujui'}
-                   </button>
-                   <button type="button" class="btn-subtle" data-c-action="delete" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Hapus</button>
-                 </div>`
-              : '';
-            return `<div class="comment-item">
-              <strong>${escapeHtml(c.profiles?.full_name || 'Pembaca')}:</strong>${statusTag}
-              <span class="comment-body">${escapeHtml(c.body)}</span>
-              ${controls}
-            </div>`;
-          })
-          .join('')
-      : `<p class="comment-note">Belum ada komentar disetujui.</p>`;
+    targetEl.innerHTML = html;
   } catch {
     targetEl.innerHTML = `<p class="comment-note">Komentar belum dapat dimuat.</p>`;
   }
@@ -677,10 +662,12 @@ el.newsFeed?.addEventListener('click', async (e) => {
     return;
   }
 
-  if (!isSuperUserProfile(state.profile) || !supabase) return;
+  if (!supabase) return;
+  const isSuper = isSuperUserProfile(state.profile);
 
   const openBtn = e.target.closest('[data-open-editor]');
   if (openBtn) {
+    if (!isSuper) return;
     e.preventDefault();
     e.stopPropagation();
     openEditorModal({ mode: openBtn.dataset.openEditor, id: openBtn.dataset.id });
@@ -689,6 +676,7 @@ el.newsFeed?.addEventListener('click', async (e) => {
 
   const delNewsBtn = e.target.closest('[data-action="delete-news"]');
   if (delNewsBtn) {
+    if (!isSuper) return;
     if (!confirm('Hapus berita ini secara permanen?')) return;
     const { error } = await supabase.from('news').delete().eq('id', delNewsBtn.dataset.id);
     if (error) return alert(`Gagal hapus berita: ${error.message}`);
@@ -701,6 +689,9 @@ el.newsFeed?.addEventListener('click', async (e) => {
     const cid = cBtn.dataset.cid;
     const newsId = cBtn.dataset.newsId;
     const action = cBtn.dataset.cAction;
+    const comment = state.commentsById.get(cid);
+
+    if (!canManageComment(state.profile, comment)) return;
 
     if (action === 'edit') {
       openEditorModal({ mode: 'comment', id: cid, newsId });
@@ -709,31 +700,27 @@ el.newsFeed?.addEventListener('click', async (e) => {
 
     if (action === 'delete') {
       if (!confirm('Hapus komentar ini?')) return;
-      const { error } = await supabase.from('comments').delete().eq('id', cid);
+      const { error } = await deleteLiveComment({ supabase, commentId: cid });
       if (error) return alert(`Gagal hapus komentar: ${error.message}`);
-    } else if (action === 'toggle-status') {
-      const nextStatus = cBtn.dataset.status === 'approved' ? 'hidden' : 'approved';
-      const { error } = await supabase
-        .from('comments')
-        .update({ status: nextStatus, updated_at: new Date().toISOString(), updated_by: state.profile.id })
-        .eq('id', cid);
-      if (error) return alert(`Gagal ubah status komentar: ${error.message}`);
-    }
+      state.commentsById.delete(cid);
 
-    const box = el.newsFeed.querySelector(`.comments-box[data-news-id="${CSS.escape(newsId)}"]`);
-    const listEl = box?.querySelector('.comments-list');
-    if (listEl) await loadCommentsForNews(newsId, listEl);
+      const box = el.newsFeed.querySelector(`.comments-box[data-news-id="${CSS.escape(newsId)}"]`);
+      const listEl = box?.querySelector('.comments-list');
+      if (listEl) await loadCommentsForNews(newsId, listEl);
+    }
   }
 });
 
 el.editorModalForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (!isSuperUserProfile(state.profile) || !state.modalContext || !supabase) return;
+  if (!state.profile || !state.modalContext || !supabase) return;
 
   const ctx = state.modalContext;
   const fd = new FormData(el.editorModalForm);
+  const isSuper = isSuperUserProfile(state.profile);
 
   if (ctx.mode === 'create-news') {
+    if (!isSuper) return;
     const rawInput = String(fd.get('media_url') || '').trim();
     const detected =
       state.lastResolvedMedia?.url && rawInput.includes(state.lastResolvedMedia.url)
@@ -762,6 +749,7 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
   }
 
   if (ctx.mode === 'media') {
+    if (!isSuper) return;
     const currentItem = state.newsById.get(ctx.id);
     const rawInput = String(fd.get('media_url') || '').trim();
     const detected =
@@ -793,6 +781,7 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
   }
 
   if (ctx.mode === 'narration') {
+    if (!isSuper) return;
     const { error } = await supabase
       .from('news')
       .update({
@@ -812,19 +801,19 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
   }
 
   if (ctx.mode === 'comment') {
-    const { error } = await supabase
-      .from('comments')
-      .update({
-        body: String(fd.get('body') || '').trim(),
-        status: String(fd.get('status') || 'approved'),
-        updated_at: new Date().toISOString(),
-        updated_by: state.profile.id,
-      })
-      .eq('id', ctx.id);
+    const comment = state.commentsById.get(ctx.id);
+    if (!canManageComment(state.profile, comment)) return;
+
+    const { error } = await updateLiveComment({
+      supabase,
+      commentId: ctx.id,
+      profile: state.profile,
+      body: String(fd.get('body') || ''),
+      status: isSuper ? String(fd.get('status') || comment.status || 'approved') : undefined,
+    });
     if (error) return alert(`Gagal save komentar: ${error.message}`);
 
-    const cached = state.commentsById.get(ctx.id);
-    const targetNewsId = ctx.newsId || cached?.news_id;
+    const targetNewsId = ctx.newsId || comment?.news_id;
     closeEditorModal();
 
     if (targetNewsId) {
@@ -837,19 +826,30 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
 
 el.newsFeed?.addEventListener('submit', async (e) => {
   const form = e.target.closest('.comment-form');
-  if (!form || !state.profile || !supabase) return;
+  if (!form || !state.profile || state.profile.is_banned || !supabase) return;
   e.preventDefault();
+
   const body = form.elements.body.value.trim();
   if (!body) return;
-  const { error } = await supabase.from('comments').insert({
-    news_id: form.closest('.comments-box').dataset.newsId,
-    user_id: state.profile.id,
+
+  const box = form.closest('.comments-box');
+  const newsId = box?.dataset.newsId;
+  if (!newsId) return;
+
+  const { error } = await postLiveComment({
+    supabase,
+    newsId,
+    userId: state.profile.id,
     body,
   });
-  if (!error) {
-    form.reset();
-    alert('Komentar terkirim dan menunggu moderasi.');
+
+  if (error) {
+    return alert(`Gagal mengirim komentar: ${error.message}`);
   }
+
+  form.reset();
+  const listEl = box.querySelector('.comments-list');
+  if (listEl) await loadCommentsForNews(newsId, listEl);
 });
 
 async function initSupabaseModules() {

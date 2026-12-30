@@ -40,6 +40,7 @@ const el = {
   accountName: document.getElementById('accountName'),
   accountSub: document.getElementById('accountSub'),
   menuActionLogin: document.getElementById('menuActionLogin'),
+  menuActionRegister: document.getElementById('menuActionRegister'),
   menuActionProfile: document.getElementById('menuActionProfile'),
   menuActionAdmin: document.getElementById('menuActionAdmin'),
   menuActionLogout: document.getElementById('menuActionLogout'),
@@ -80,6 +81,28 @@ function escapeHtml(value = '') {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function formatDateId(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(d);
+}
+
+function getNewsSourcePerson(item = {}) {
+  return (
+    item.narasumber ||
+    item.source_name ||
+    item.author_name ||
+    item.author ||
+    item.created_by_name ||
+    item.updated_by_email ||
+    'Redaksi'
+  );
 }
 
 function normalizeSourceType(item = {}) {
@@ -162,12 +185,17 @@ function openEditorModal(context) {
 
   if (context.mode === 'create-news') {
     const catList = state.categories.length ? state.categories : ['Umum', 'Liputan', 'Singkat', 'Arsip'];
+    const defaultPerson = state.profile?.full_name || state.profile?.email || '';
     el.editorModalTitle.textContent = 'Tambah Berita';
     el.btnSubmitEditorModal.textContent = 'Publikasikan';
     el.editorModalFields.innerHTML = `
       <label>
         Judul
         <input name="title" type="text" placeholder="Judul berita..." required />
+      </label>
+      <label>
+        Narasumber / Penulis
+        <input name="author_name" type="text" value="${escapeHtml(defaultPerson)}" placeholder="Nama narasumber atau penulis..." />
       </label>
       <label>
         Kategori
@@ -234,12 +262,17 @@ function openEditorModal(context) {
     const catList = state.categories.includes(item.category)
       ? state.categories
       : [item.category, ...state.categories].filter(Boolean);
+    const currentPerson = item.author_name || item.narasumber || item.source_name || item.author || '';
     el.editorModalTitle.textContent = 'Edit Judul & Narasi Berita';
     el.btnSubmitEditorModal.textContent = 'Save';
     el.editorModalFields.innerHTML = `
       <label>
         Judul
         <input name="title" type="text" value="${escapeHtml(item.title || '')}" required />
+      </label>
+      <label>
+        Narasumber / Penulis
+        <input name="author_name" type="text" value="${escapeHtml(currentPerson)}" placeholder="Nama narasumber atau penulis..." />
       </label>
       <label>
         Kategori
@@ -383,6 +416,7 @@ async function syncAuthUI() {
   el.accountRoleBadge?.classList.toggle('hidden', !isSuper);
 
   if (el.menuActionLogin) el.menuActionLogin.classList.toggle('hidden', loggedIn);
+  if (el.menuActionRegister) el.menuActionRegister.classList.add('hidden');
   if (el.menuActionProfile) el.menuActionProfile.disabled = !loggedIn;
   if (el.menuActionAdmin) el.menuActionAdmin.classList.toggle('hidden', !isSuper);
   if (el.menuActionLogout) el.menuActionLogout.classList.toggle('hidden', !loggedIn);
@@ -489,6 +523,9 @@ async function loadFeed() {
   for (const item of items) {
     state.newsById.set(item.id, item);
     const sourceType = normalizeSourceType(item);
+    const rawDate = item.published_at || item.created_at || '';
+    const dateLabel = formatDateId(rawDate);
+    const sourcePerson = getNewsSourcePerson(item);
 
     const article = document.createElement('article');
     article.className = 'news-card';
@@ -509,6 +546,13 @@ async function loadFeed() {
           <span>${escapeHtml(item.category || 'Umum')}</span>
           <span>•</span>
           <span>${escapeHtml(sourceType.toUpperCase())}</span>
+          <span>•</span>
+          <span>Narasumber: ${escapeHtml(sourcePerson)}</span>
+          ${
+            dateLabel
+              ? `<span>•</span><time datetime="${escapeHtml(rawDate)}">${escapeHtml(dateLabel)}</time>`
+              : ''
+          }
         </div>
         ${
           isSuper
@@ -741,9 +785,11 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
         : await resolveMediaSource(rawInput, null, '');
     const status = String(fd.get('status') || 'published');
     const nowIso = new Date().toISOString();
+    const authorName = String(fd.get('author_name') || '').trim();
 
     const { error } = await supabase.from('news').insert({
       title: String(fd.get('title') || '').trim(),
+      author_name: authorName || state.profile.full_name || state.profile.email || 'Redaksi',
       category: String(fd.get('category') || 'Umum'),
       status,
       is_pinned: fd.get('is_pinned') === 'on',
@@ -793,18 +839,19 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
   }
 
   if (ctx.mode === 'narration') {
-    const { error } = await supabase
-      .from('news')
-      .update({
-        title: String(fd.get('title') || '').trim(),
-        category: String(fd.get('category') || 'Umum'),
-        status: String(fd.get('status') || 'published'),
-        is_pinned: fd.get('is_pinned') === 'on',
-        narration: String(fd.get('narration') || ''),
-        updated_at: new Date().toISOString(),
-        updated_by: state.profile.id,
-      })
-      .eq('id', ctx.id);
+    const authorName = String(fd.get('author_name') || '').trim();
+    const payload = {
+      title: String(fd.get('title') || '').trim(),
+      category: String(fd.get('category') || 'Umum'),
+      status: String(fd.get('status') || 'published'),
+      is_pinned: fd.get('is_pinned') === 'on',
+      narration: String(fd.get('narration') || ''),
+      updated_at: new Date().toISOString(),
+      updated_by: state.profile.id,
+    };
+    if (authorName) payload.author_name = authorName;
+
+    const { error } = await supabase.from('news').update(payload).eq('id', ctx.id);
     if (error) return alert(`Gagal save narasi: ${error.message}`);
     closeEditorModal();
     await loadFeed();
@@ -849,7 +896,7 @@ el.newsFeed?.addEventListener('submit', async (e) => {
     supabase,
     newsId,
     profile: state.profile,
-    authorName: '',
+    authorName: state.profile.full_name || state.profile.email || '',
     body,
   });
 

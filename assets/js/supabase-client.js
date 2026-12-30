@@ -1,25 +1,37 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
+const DEFAULT_SUPABASE_URL = 'https://ftptfbgedkmxalaarfak.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_MXWgT8BZUywM82IkehZmiQ_LItMKjAg';
+
 function readMetaContent(name) {
   if (typeof document === 'undefined') return '';
   return document.querySelector(`meta[name="${name}"]`)?.getAttribute('content')?.trim() || '';
 }
 
-const runtimeConfig = typeof window !== 'undefined' ? window.__SUPABASE_CONFIG__ || {} : {};
+function resolveSupabaseConfig() {
+  const runtimeConfig =
+    typeof window !== 'undefined' && window.__SUPABASE_CONFIG__
+      ? window.__SUPABASE_CONFIG__
+      : {};
 
-const SUPABASE_URL =
-  String(runtimeConfig.url || '').trim() ||
-  readMetaContent('supabase-url') ||
-  'https://ftptfbgedkmxalaarfak.supabase.co';
+  const url =
+    String(runtimeConfig.url || '').trim() ||
+    readMetaContent('supabase-url') ||
+    DEFAULT_SUPABASE_URL;
 
-const SUPABASE_ANON_KEY =
-  String(runtimeConfig.anonKey || '').trim() ||
-  readMetaContent('supabase-anon-key') ||
-  'sb_publishable_MXWgT8BZUywM82IkehZmiQ_LItMKjAg';
+  const anonKey =
+    String(runtimeConfig.anonKey || '').trim() ||
+    readMetaContent('supabase-anon-key') ||
+    DEFAULT_SUPABASE_ANON_KEY;
+
+  return { url, anonKey };
+}
+
+const { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY } = resolveSupabaseConfig();
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   console.warn(
-    '[supabase-client] Isi SUPABASE_URL dan SUPABASE_ANON_KEY sebelum menjalankan aplikasi.'
+    '[supabase-client] Konfigurasi Supabase kosong (url/anonKey belum tersedia).'
   );
 }
 

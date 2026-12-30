@@ -1,4 +1,14 @@
-export function isStaffProfile(profile) {
+function formatCommentDateId(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(d);
+}
+
+function isSuper(profile) {
   return Boolean(
     profile &&
       !profile.is_banned &&
@@ -6,65 +16,68 @@ export function isStaffProfile(profile) {
   );
 }
 
-export function canManageNewsProfile(profile) {
-  return Boolean(
-    profile &&
-      !profile.is_banned &&
-      (profile.role === 'super_user' || profile.role === 'admin' || profile.role === 'reporter')
-  );
-}
-
-export function getCommentAuthorLabel(comment) {
-  const name = (comment?.author_name || '').trim();
-  if (name) return name;
-  return comment?.user_id ? 'Pengguna' : 'Tamu';
-}
-
 export async function fetchSimpleComments({ supabase, newsId, profile, escapeHtml }) {
-  const staff = isStaffProfile(profile);
+  const superUser = isSuper(profile);
 
-  let query = supabase
+  let q = supabase
     .from('comments')
-    .select('id, news_id, user_id, author_name, body, status, created_at')
+    .select('*')
     .eq('news_id', newsId)
     .order('created_at', { ascending: false });
 
-  if (!staff) {
-    query = query.eq('status', 'approved');
+  if (!superUser) {
+    q = q.eq('status', 'approved');
   }
 
-  const { data, error } = await query;
-  if (error) throw error;
+  const { data, error } = await q;
+  if (error) {
+    return {
+      items: [],
+      html: `<p class="comment-note">Gagal memuat komentar: ${escapeHtml(error.message)}</p>`,
+    };
+  }
 
-  const items = data || [];
+  const items = Array.isArray(data) ? data : [];
   if (!items.length) {
-    return { items, html: `<p class="comment-note">Belum ada komentar.</p>` };
+    return {
+      items: [],
+      html: `<p class="comment-note">Belum ada komentar.</p>`,
+    };
   }
 
   const html = items
     .map((c) => {
-      const author = getCommentAuthorLabel(c);
-      const hiddenBadge =
-        staff && c.status === 'hidden'
-          ? ` <span class="badge-pin">TERSEMBUNYI</span>`
-          : '';
-      const actions = staff
-        ? `
-          <div class="comment-actions" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn-subtle" data-c-action="toggle-hide" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}" data-status="${escapeHtml(c.status || 'approved')}">
-              ${c.status === 'hidden' ? 'Tampilkan' : 'Sembunyikan'}
-            </button>
-            <button type="button" class="btn-subtle" data-c-action="edit" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Edit</button>
-            <button type="button" class="btn-subtle" data-c-action="delete" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Hapus</button>
-          </div>
-        `
-        : '';
+      const author = c.author_name || c.user_email || 'Pengguna';
+      const dateStr = formatCommentDateId(c.created_at);
+      const isHidden = c.status === 'hidden';
 
       return `
-        <div class="comment-item ${c.status === 'hidden' ? 'is-hidden-comment' : ''}" data-cid="${escapeHtml(c.id)}">
-          <strong>${escapeHtml(author)}:</strong>${hiddenBadge}
-          <span class="comment-body">${escapeHtml(c.body || '')}</span>
-          ${actions}
+        <div class="comment-item">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div>
+              <strong>${escapeHtml(author)}</strong>
+              ${
+                dateStr
+                  ? `<span class="muted" style="font-size:0.75rem;"> • ${escapeHtml(dateStr)}</span>`
+                  : ''
+              }
+              ${
+                superUser && isHidden
+                  ? `<span class="badge-pin" style="margin-left:6px;">hidden</span>`
+                  : ''
+              }
+            </div>
+            ${
+              superUser
+                ? `<div style="display:flex;gap:6px;">
+                     <button type="button" class="btn-subtle" data-c-action="edit" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Edit</button>
+                     <button type="button" class="btn-subtle" data-c-action="toggle-hide" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}" data-status="${escapeHtml(c.status \vert{}\vert{} 'approved')}">${isHidden ? 'Tampilkan' : 'Sembunyikan'}</button>
+                     <button type="button" class="btn-subtle" data-c-action="delete" data-cid="${escapeHtml(c.id)}" data-news-id="${escapeHtml(newsId)}">Hapus</button>
+                   </div>`
+                : ''
+            }
+          </div>
+          <div style="margin-top:4px;white-space:pre-wrap;">${escapeHtml(c.body || '')}</div>
         </div>
       `;
     })
@@ -73,63 +86,32 @@ export async function fetchSimpleComments({ supabase, newsId, profile, escapeHtm
   return { items, html };
 }
 
-export async function postSimpleComment({ supabase, newsId, profile, authorName = '', body }) {
-  if (!profile?.id || profile.is_banned) {
-    return { error: new Error('Login Google diperlukan untuk mengirim komentar.') };
-  }
-
-  const cleanBody = String(body || '').trim();
-  if (!cleanBody) return { error: new Error('Komentar kosong') };
-
-  const resolvedAuthor =
-    String(authorName || '').trim() ||
-    profile.full_name ||
-    profile.email ||
-    'Pengguna';
-
-  return supabase.from('comments').insert({
+export async function postSimpleComment({ supabase, newsId, profile, authorName, body }) {
+  const payload = {
     news_id: newsId,
     user_id: profile.id,
-    author_name: resolvedAuthor,
-    body: cleanBody,
+    body,
     status: 'approved',
-  });
-}
-
-export async function setCommentStatus({ supabase, commentId, profile, status }) {
-  if (!isStaffProfile(profile)) {
-    return { error: new Error('Akses moderasi ditolak.') };
-  }
-
-  return supabase
-    .from('comments')
-    .update({
-      status,
-      updated_at: new Date().toISOString(),
-      updated_by: profile.id,
-    })
-    .eq('id', commentId);
-}
-
-export async function updateSimpleComment({ supabase, commentId, profile, body, status }) {
-  if (!isStaffProfile(profile)) {
-    return { error: new Error('Akses moderasi ditolak.') };
-  }
-
-  const payload = {
-    body: String(body || '').trim(),
-    updated_at: new Date().toISOString(),
-    updated_by: profile.id,
   };
-  if (status) payload.status = status;
+  if (authorName) payload.author_name = authorName;
 
-  return supabase.from('comments').update(payload).eq('id', commentId);
+  const { data, error } = await supabase.from('comments').insert(payload).select('*').maybeSingle();
+  if (error && /author_name/i.test(error.message || '')) {
+    delete payload.author_name;
+    const retry = await supabase.from('comments').insert(payload).select('*').maybeSingle();
+    return { data: retry.data, error: retry.error };
+  }
+  return { data, error };
 }
 
-export async function deleteSimpleComment({ supabase, commentId, profile }) {
-  if (profile && !isStaffProfile(profile)) {
-    return { error: new Error('Akses hapus ditolak.') };
-  }
+export async function setCommentStatus({ supabase, commentId, status }) {
+  return supabase.from('comments').update({ status }).eq('id', commentId);
+}
 
+export async function updateSimpleComment({ supabase, commentId, body, status }) {
+  return supabase.from('comments').update({ body, status }).eq('id', commentId);
+}
+
+export async function deleteSimpleComment({ supabase, commentId }) {
   return supabase.from('comments').delete().eq('id', commentId);
 }

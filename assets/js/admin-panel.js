@@ -9,6 +9,26 @@ function escapeHtml(value = '') {
     .replace(/'/g, '&#39;');
 }
 
+function formatDateId(value) {
+  if (!value) return '-';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '-';
+  return new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(d);
+}
+
+function getSourcePerson(row = {}) {
+  return (
+    row.narasumber ||
+    row.source_name ||
+    row.author_name ||
+    row.author ||
+    'Redaksi'
+  );
+}
+
 function isAllowed(profile) {
   return Boolean(
     profile &&
@@ -48,7 +68,7 @@ export function mountAdminPanel(container, { getProfile, onDataChanged } = {}) {
     if (activeTab === 'news') {
       const { data: items, error } = await supabase
         .from('news')
-        .select('id, title, category, status, is_pinned, created_at')
+        .select('*')
         .order('is_pinned', { ascending: false })
         .order('created_at', { ascending: false })
         .limit(50);
@@ -64,33 +84,36 @@ export function mountAdminPanel(container, { getProfile, onDataChanged } = {}) {
       }
 
       body.innerHTML = items
-        .map(
-          (item) => `
-          <div class="comment-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-            <div style="min-width:0;flex:1 1 200px;">
-              <strong>${escapeHtml(item.title || '(Tanpa judul)')}</strong>
-              <div class="muted" style="font-size:0.78rem;">
-                ${escapeHtml(item.category || 'Umum')} • ${escapeHtml(item.status || 'draft')}
-                ${item.is_pinned ? '• <span class="badge-pin">UTAMA</span>' : ''}
+        .map((item) => {
+          const dateLabel = formatDateId(item.published_at || item.created_at);
+          const person = getSourcePerson(item);
+          return `
+            <div class="comment-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div style="min-width:0;flex:1 1 220px;">
+                <strong>${escapeHtml(item.title || '(Tanpa judul)')}</strong>
+                <div class="muted" style="font-size:0.78rem;">
+                  ${escapeHtml(item.category || 'Umum')} • ${escapeHtml(item.status || 'draft')}
+                  • Narasumber: ${escapeHtml(person)} • ${escapeHtml(dateLabel)}
+                  ${item.is_pinned ? '• <span class="badge-pin">UTAMA</span>' : ''}
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn-subtle" data-admin-news="pin" data-id="${escapeHtml(item.id)}" data-val="${item.is_pinned ? '0' : '1'}">
+                  ${item.is_pinned ? 'Lepas Pin' : 'Pin'}
+                </button>
+                <button type="button" class="btn-subtle" data-admin-news="status" data-id="${escapeHtml(item.id)}" data-val="${item.status === 'published' ? 'draft' : 'published'}">
+                  ${item.status === 'published' ? 'Draft' : 'Publish'}
+                </button>
+                <button type="button" class="btn-subtle" data-admin-news="delete" data-id="${escapeHtml(item.id)}">Hapus</button>
               </div>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn-subtle" data-admin-news="pin" data-id="${escapeHtml(item.id)}" data-val="${item.is_pinned ? '0' : '1'}">
-                ${item.is_pinned ? 'Lepas Pin' : 'Pin'}
-              </button>
-              <button type="button" class="btn-subtle" data-admin-news="status" data-id="${escapeHtml(item.id)}" data-val="${item.status === 'published' ? 'draft' : 'published'}">
-                ${item.status === 'published' ? 'Draft' : 'Publish'}
-              </button>
-              <button type="button" class="btn-subtle" data-admin-news="delete" data-id="${escapeHtml(item.id)}">Hapus</button>
-            </div>
-          </div>
-        `
-        )
+          `;
+        })
         .join('');
     } else if (activeTab === 'comments') {
       const { data: comments, error } = await supabase
         .from('comments')
-        .select('id, body, author_name, status, created_at, news_id')
+        .select('*')
         .order('created_at', { ascending: false })
         .limit(50);
 
@@ -105,23 +128,25 @@ export function mountAdminPanel(container, { getProfile, onDataChanged } = {}) {
       }
 
       body.innerHTML = comments
-        .map(
-          (c) => `
-          <div class="comment-item" style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
-            <div style="min-width:0;flex:1 1 200px;">
-              <strong>${escapeHtml(c.author_name || 'Pengguna')}</strong>
-              <span class="muted" style="font-size:0.75rem;">• ${escapeHtml(c.status || 'approved')}</span>
-              <div style="margin-top:4px;white-space:pre-wrap;">${escapeHtml(c.body || '')}</div>
+        .map((c) => {
+          const dateLabel = formatDateId(c.created_at);
+          const author = c.author_name || c.profiles?.full_name || 'Pengguna';
+          return `
+            <div class="comment-item" style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+              <div style="min-width:0;flex:1 1 220px;">
+                <strong>${escapeHtml(author)}</strong>
+                <span class="muted" style="font-size:0.75rem;">• ${escapeHtml(c.status || 'approved')} • ${escapeHtml(dateLabel)}</span>
+                <div style="margin-top:4px;white-space:pre-wrap;">${escapeHtml(c.body || '')}</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn-subtle" data-admin-comment="status" data-id="${escapeHtml(c.id)}" data-val="${c.status === 'hidden' ? 'approved' : 'hidden'}">
+                  ${c.status === 'hidden' ? 'Tampilkan' : 'Sembunyikan'}
+                </button>
+                <button type="button" class="btn-subtle" data-admin-comment="delete" data-id="${escapeHtml(c.id)}">Hapus</button>
+              </div>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn-subtle" data-admin-comment="status" data-id="${escapeHtml(c.id)}" data-val="${c.status === 'hidden' ? 'approved' : 'hidden'}">
-                ${c.status === 'hidden' ? 'Tampilkan' : 'Sembunyikan'}
-              </button>
-              <button type="button" class="btn-subtle" data-admin-comment="delete" data-id="${escapeHtml(c.id)}">Hapus</button>
-            </div>
-          </div>
-        `
-        )
+          `;
+        })
         .join('');
     }
   }

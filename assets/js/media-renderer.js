@@ -12,8 +12,7 @@ function escapeHtml(value = '') {
 function renderFallback(container, info, message = '') {
   const safeUrl = info?.url && /^https?:\/\//i.test(info.url) ? info.url : '#';
   const label = String(info?.source_type || 'MEDIA').toUpperCase();
-  const note =
-    message || `Pratinjau tersemat tidak tersedia untuk tautan ${label} ini.`;
+  const note = message || `Pratinjau tersemat tidak tersedia untuk tautan ${label} ini.`;
 
   container.innerHTML = `
     <div class="embed-fallback">

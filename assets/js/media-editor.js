@@ -190,39 +190,209 @@ export async function resolveMediaSource(rawUrl = '', signal = null, preferredTy
   return base;
 }
 
-export function renderMediaPreview(previewEl, info, escapeHtml) {
-  if (!previewEl) return;
+function escapeHtmlFallback(value = '') {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
+export function buildMediaPreviewHtml(info, escapeHtml = escapeHtmlFallback) {
   if (!info || info.kind === 'empty') {
-    previewEl.innerHTML = `<div class="preview-meta"><span>Opsional: kosongkan jika berita tanpa video, atau tempel tautan video.</span></div>`;
-    return;
+    return `<div class="preview-meta"><span>Opsional: kosongkan jika berita tanpa video, atau tempel tautan video.</span></div>`;
   }
 
   if (info.kind === 'video' && info.embedUrl) {
-    previewEl.innerHTML = `
+    return `
       <video src="${escapeHtml(info.embedUrl)}" controls playsinline preload="metadata"></video>
       <div class="preview-meta"><span><strong>${escapeHtml(info.source_type.toUpperCase())}</strong></span><a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a></div>
     `;
-    return;
   }
 
   if (info.kind === 'iframe' && info.embedUrl) {
-    previewEl.innerHTML = `
+    return `
       <iframe src="${escapeHtml(info.embedUrl)}" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
       <div class="preview-meta"><span><strong>${escapeHtml(info.source_type.toUpperCase())}</strong>${info.author ? ` • ${escapeHtml(info.author)}` : ''}</span><a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a></div>
     `;
-    return;
   }
 
   if (info.kind === 'card' && info.thumbnail) {
-    previewEl.innerHTML = `
+    return `
       <img src="${escapeHtml(info.thumbnail)}" alt="${escapeHtml(info.title || 'Pratinjau Media')}" style="width:100%;aspect-ratio:16/9;object-fit:cover;display:block;border-radius:10px;" referrerpolicy="no-referrer" />
       <div class="preview-meta"><span><strong>${escapeHtml(info.source_type.toUpperCase())}</strong>${info.title ? ` — ${escapeHtml(info.title)}` : ''}</span><a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a></div>
     `;
-    return;
   }
 
-  previewEl.innerHTML = `
+  return `
     <div class="preview-meta"><span><strong>${escapeHtml(info.source_type.toUpperCase())}</strong> (short link / embed dibatasi, tetap bisa di-Save)</span><a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a></div>
   `;
+}
+
+export function renderMediaPreview(previewEl, info, escapeHtml = escapeHtmlFallback) {
+  if (!previewEl) return;
+  previewEl.innerHTML = buildMediaPreviewHtml(info, escapeHtml);
+}
+
+let activeModalState = null;
+
+function cleanupModalListeners() {
+  if (!activeModalState) return;
+  const { form, btnCancel, btnClose, onSubmitHandler, onCancelHandler, onCloseHandler } =
+    activeModalState;
+  form?.removeEventListener('submit', onSubmitHandler);
+  btnCancel?.removeEventListener('click', onCancelHandler);
+  btnClose?.removeEventListener('click', onCloseHandler);
+  activeModalState = null;
+}
+
+export function closeEditorModal() {
+  const modal = document.getElementById('editorModal');
+  const backdrop = document.getElementById('editorBackdrop');
+  cleanupModalListeners();
+  modal?.classList.add('hidden');
+  backdrop?.classList.add('hidden');
+}
+
+export function openEditorModal({
+  mode = 'create',
+  categories = ['Nasional', 'Daerah', 'Ekonomi', 'Teknologi', 'Opini', 'Olahraga', 'Budaya'],
+  initialValues = {},
+  onSubmit,
+} = {}) {
+  const modal = document.getElementById('editorModal');
+  const backdrop = document.getElementById('editorBackdrop');
+  const titleEl = document.getElementById('editorModalTitle');
+  const fieldsEl = document.getElementById('editorModalFields');
+  const form = document.getElementById('editorModalForm');
+  const btnCancel = document.getElementById('btnCancelEditorModal');
+  const btnClose = document.getElementById('btnCloseEditorModal');
+
+  if (!modal || !form || !fieldsEl) return;
+
+  cleanupModalListeners();
+
+  const isMediaOnly = mode === 'edit-media';
+  if (titleEl) {
+    titleEl.textContent =
+      mode === 'create'
+        ? 'Tambah Berita'
+        : isMediaOnly
+          ? 'Edit Media Berita'
+          : 'Edit Berita';
+  }
+
+  const currentCat = initialValues.category || categories[0] || 'Nasional';
+  const currentStatus = initialValues.status || 'published';
+  const currentUrl = initialValues.media_url || '';
+  const detectedInfo = detectMediaSource(currentUrl, initialValues.source_type);
+
+  fieldsEl.innerHTML = `
+    ${
+      isMediaOnly
+        ? ''
+        : `
+          <div class="field-row">
+            <label for="editorTitle">Judul</label>
+            <input id="editorTitle" name="title" type="text" required value="${escapeHtmlFallback(initialValues.title || '')}" />
+          </div>
+          <div class="field-row">
+            <label for="editorCategory">Kategori</label>
+            <select id="editorCategory" name="category">
+              ${categories
+                .map(
+                  (c) =>
+                    `<option value="${escapeHtmlFallback(c)}" ${c === currentCat ? 'selected' : ''}>${escapeHtmlFallback(c)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="editorStatus">Status</label>
+            <select id="editorStatus" name="status">
+              <option value="published" ${currentStatus === 'published' ? 'selected' : ''}>Published</option>
+              <option value="draft" ${currentStatus === 'draft' ? 'selected' : ''}>Draft</option>
+              <option value="archived" ${currentStatus === 'archived' ? 'selected' : ''}>Archived</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="editorAuthor">Nama Penulis / Redaksi</label>
+            <input id="editorAuthor" name="author_name" type="text" value="${escapeHtmlFallback(initialValues.author_name || '')}" />
+          </div>
+          <div class="field-row">
+            <label for="editorBody">Isi Berita</label>
+            <textarea id="editorBody" name="body" rows="6" required>${escapeHtmlFallback(initialValues.body || initialValues.narration || '')}</textarea>
+          </div>
+          <div class="field-row">
+            <label style="display:flex;align-items:center;gap:8px;">
+              <input id="editorPinned" name="is_pinned" type="checkbox" ${initialValues.is_pinned ? 'checked' : ''} />
+              Sematkan di atas (PIN)
+            </label>
+          </div>
+        `
+    }
+    <div class="field-row">
+      <label for="editorMediaUrl">Tautan Media (opsional)</label>
+      <input id="editorMediaUrl" name="media_url" type="url" placeholder="https://..." value="${escapeHtmlFallback(currentUrl)}" />
+    </div>
+    <div id="editorMediaPreview" class="media-preview-box">${buildMediaPreviewHtml(detectedInfo)}</div>
+  `;
+
+  const mediaInput = fieldsEl.querySelector('#editorMediaUrl');
+  const previewBox = fieldsEl.querySelector('#editorMediaPreview');
+  let latestSourceType = currentUrl ? detectedInfo.source_type : 'none';
+
+  mediaInput?.addEventListener('input', () => {
+    const val = String(mediaInput.value || '').trim();
+    const info = detectMediaSource(val);
+    latestSourceType = val ? info.source_type : 'none';
+    renderMediaPreview(previewBox, info);
+  });
+
+  const onSubmitHandler = async (e) => {
+    e.preventDefault();
+    const mediaUrl = String(mediaInput?.value || '').trim();
+    const info = detectMediaSource(mediaUrl, latestSourceType);
+
+    const values = isMediaOnly
+      ? {
+          ...initialValues,
+          media_url: mediaUrl,
+          source_type: mediaUrl ? info.source_type : 'none',
+        }
+      : {
+          title: fieldsEl.querySelector('#editorTitle')?.value || '',
+          category: fieldsEl.querySelector('#editorCategory')?.value || currentCat,
+          status: fieldsEl.querySelector('#editorStatus')?.value || currentStatus,
+          author_name: fieldsEl.querySelector('#editorAuthor')?.value || '',
+          body: fieldsEl.querySelector('#editorBody')?.value || '',
+          is_pinned: Boolean(fieldsEl.querySelector('#editorPinned')?.checked),
+          media_url: mediaUrl,
+          source_type: mediaUrl ? info.source_type : 'none',
+        };
+
+    if (typeof onSubmit === 'function') {
+      await onSubmit(values);
+    }
+  };
+
+  const onCancelHandler = () => closeEditorModal();
+  const onCloseHandler = () => closeEditorModal();
+
+  form.addEventListener('submit', onSubmitHandler);
+  btnCancel?.addEventListener('click', onCancelHandler);
+  btnClose?.addEventListener('click', onCloseHandler);
+
+  activeModalState = {
+    form,
+    btnCancel,
+    btnClose,
+    onSubmitHandler,
+    onCancelHandler,
+    onCloseHandler,
+  };
+
+  backdrop?.classList.remove('hidden');
+  modal.classList.remove('hidden');
 }

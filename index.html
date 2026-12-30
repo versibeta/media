@@ -21,14 +21,18 @@
       </div>
 
       <div class="account-wrap">
-        <button id="btnAccountToggle" class="account-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="accountDropdown">
-          <span id="accountIconLogin" class="account-signin-icon" aria-hidden="true">⇥</span>
+        <button id="btnAccountToggle" class="account-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="accountDropdown" aria-label="Menu akun">
+          <span id="accountIconLogin" class="account-signin-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="8" r="4"></circle>
+              <path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6"></path>
+            </svg>
+          </span>
           <span id="accountAvatarWrap" class="account-avatar-wrap hidden">
             <img id="accountAvatarImg" class="account-avatar hidden" alt="" referrerpolicy="no-referrer" />
             <span id="accountAvatarFallback" class="account-avatar account-avatar-fallback">U</span>
           </span>
           <span id="accountRoleBadge" class="role-badge hidden">Admin</span>
-          <span class="caret" aria-hidden="true">▾</span>
         </button>
 
         <div id="accountDropdown" class="dropdown-menu hidden" role="menu">

@@ -427,3 +427,67 @@ body.drawer-open {
 .hidden {
   display: none !important;
 }
+
+@media (max-width: 640px) {
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .topbar-left,
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .topbar-left {
+    flex: 1 1 auto;
+    flex-shrink: 1;
+  }
+
+  .brand {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 1rem;
+  }
+
+  .account-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .news-card {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .media-section,
+  .player-slot {
+    width: 100%;
+    min-width: 0;
+    aspect-ratio: 16 / 9;
+  }
+
+  .player-slot > *,
+  .player-slot iframe,
+  .player-slot video {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    display: block;
+  }
+}
+
+

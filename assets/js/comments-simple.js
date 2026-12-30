@@ -6,8 +6,16 @@ export function isStaffProfile(profile) {
   );
 }
 
+export function canManageNewsProfile(profile) {
+  return Boolean(
+    profile &&
+      !profile.is_banned &&
+      (profile.role === 'super_user' || profile.role === 'admin' || profile.role === 'reporter')
+  );
+}
+
 export function getCommentAuthorLabel(comment) {
-  const name = (comment?.author_name || comment?.profiles?.full_name || '').trim();
+  const name = (comment?.author_name || '').trim();
   if (name) return name;
   return comment?.user_id ? 'Pengguna' : 'Tamu';
 }
@@ -17,7 +25,7 @@ export async function fetchSimpleComments({ supabase, newsId, profile, escapeHtm
 
   let query = supabase
     .from('comments')
-    .select('id, news_id, user_id, author_name, body, status, created_at, profiles(full_name)')
+    .select('id, news_id, user_id, author_name, body, status, created_at')
     .eq('news_id', newsId)
     .order('created_at', { ascending: false });
 
@@ -25,18 +33,7 @@ export async function fetchSimpleComments({ supabase, newsId, profile, escapeHtm
     query = query.eq('status', 'approved');
   }
 
-  let { data, error } = await query;
-
-  if (error) {
-    let fb = supabase
-      .from('comments')
-      .select('id, news_id, user_id, author_name, body, status, created_at')
-      .eq('news_id', newsId)
-      .order('created_at', { ascending: false });
-    if (!staff) fb = fb.eq('status', 'approved');
-    ({ data, error } = await fb);
-  }
-
+  const { data, error } = await query;
   if (error) throw error;
 
   const items = data || [];
@@ -78,7 +75,7 @@ export async function fetchSimpleComments({ supabase, newsId, profile, escapeHtm
 
 export async function postSimpleComment({ supabase, newsId, profile, authorName = '', body }) {
   if (!profile?.id || profile.is_banned) {
-    return { error: new Error('Login diperlukan untuk mengirim komentar.') };
+    return { error: new Error('Login Google diperlukan untuk mengirim komentar.') };
   }
 
   const cleanBody = String(body || '').trim();

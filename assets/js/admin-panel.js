@@ -1,199 +1,209 @@
 import { supabase } from './supabase-client.js';
-import { detectMediaSource } from './media-renderer.js';
 
-const slugify = (text) =>
-  text.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `berita-${Date.now()}`;
+const ROLE_OPTIONS = [
+  { value: 'viewer', label: 'Pengguna Biasa (viewer)' },
+  { value: 'reporter', label: 'Redaksi / Reporter (reporter)' },
+  { value: 'admin', label: 'Admin (admin)' },
+  { value: 'super_user', label: 'Super User (super_user)' },
+];
 
-export function mountAdminPanel(container, { getProfile, onDataChanged }) {
-  container.innerHTML = `
-    <h2>Panel Admin — Kelola Berita & Moderasi</h2>
-    <form id="newsForm">
-      <input type="hidden" id="newsId" />
-      <div class="grid-2">
-        <input id="newsTitle" placeholder="Judul berita video" required />
-        <input id="newsSlug" placeholder="slug-berita (otomatis jika kosong)" />
-        <select id="newsCategory">
-          <option value="Umum">Umum</option>
-          <option value="Liputan">Liputan</option>
-          <option value="Singkat">Singkat</option>
-          <option value="Arsip">Arsip</option>
-        </select>
-        <select id="newsSourceType">
-          <option value="youtube">youtube</option>
-          <option value="tiktok">tiktok</option>
-          <option value="instagram">instagram</option>
-          <option value="facebook">facebook</option>
-          <option value="drive">drive</option>
-          <option value="mp4">mp4</option>
-        </select>
-        <input id="newsMediaUrl" placeholder="URL video (YouTube, TikTok, IG, FB, Drive, MP4)" required />
-        <input id="newsPosterUrl" placeholder="URL poster/cover (opsional)" />
-        <select id="newsStatus">
-          <option value="published">published</option>
-          <option value="draft">draft</option>
-          <option value="archived">archived</option>
-        </select>
-        <label class="checkbox-inline">
-          <input type="checkbox" id="newsPinned" /> Berita utama (pin)
-        </label>
-      </div>
-      <div class="field-full">
-        <input id="newsSummary" placeholder="Ringkasan singkat (opsional)" />
-      </div>
-      <div class="field-full">
-        <textarea id="newsNarration" rows="5" placeholder="Narasi berita di bawah video..." required></textarea>
-      </div>
-      <div class="form-actions">
-        <button class="primary" type="submit">Simpan Berita</button>
-        <button id="btnResetForm" class="ghost" type="button">Reset Form</button>
-      </div>
-      <div id="adminFeedback" class="status-msg"></div>
-    </form>
+function escapeHtml(value = '') {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
-    <h3>Daftar Semua Berita</h3>
-    <div id="adminNewsList" class="admin-list"></div>
+function isStaff(profile) {
+  return Boolean(
+    profile &&
+      !profile.is_banned &&
+      (profile.role === 'super_user' || profile.role === 'admin')
+  );
+}
 
-    <h3>Antrean Moderasi Komentar</h3>
-    <div id="adminCommentsList" class="admin-list"></div>
-  `;
+export function mountAdminPanel(container, { getProfile, onDataChanged } = {}) {
+  if (!container) return { refreshAdmin: async () => {} };
 
-  const form = container.querySelector('#newsForm');
-  const feedback = container.querySelector('#adminFeedback');
-  const newsListEl = container.querySelector('#adminNewsList');
-  const commentsListEl = container.querySelector('#adminCommentsList');
-
-  const resetForm = () => {
-    form.reset();
-    container.querySelector('#newsId').value = '';
-    feedback.textContent = '';
-  };
-
-  container.querySelector('#newsMediaUrl').addEventListener('change', (e) => {
-    container.querySelector('#newsSourceType').value = detectMediaSource(e.target.value);
-  });
-
-  container.querySelector('#btnResetForm').addEventListener('click', resetForm);
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const profile = getProfile();
-    if (profile?.role !== 'admin') return;
-
-    const id = container.querySelector('#newsId').value || undefined;
-    const title = container.querySelector('#newsTitle').value.trim();
-    const status = container.querySelector('#newsStatus').value;
-
-    const payload = {
-      ...(id ? { id } : {}),
-      title,
-      slug: container.querySelector('#newsSlug').value.trim() || slugify(title),
-      category: container.querySelector('#newsCategory').value,
-      source_type: container.querySelector('#newsSourceType').value,
-      media_url: container.querySelector('#newsMediaUrl').value.trim(),
-      poster_url: container.querySelector('#newsPosterUrl').value.trim() || null,
-      status,
-      is_pinned: container.querySelector('#newsPinned').checked,
-      summary: container.querySelector('#newsSummary').value.trim() || null,
-      narration: container.querySelector('#newsNarration').value.trim(),
-      author_id: profile.id,
-      published_at: status === 'published' ? new Date().toISOString() : null,
-    };
-
-    const { error } = await supabase.from('news').upsert(payload);
-    feedback.textContent = error ? `Gagal simpan: ${error.message}` : 'Berita tersimpan.';
-    if (!error) {
-      resetForm();
-      await refreshAdmin();
-      await onDataChanged?.();
-    }
-  });
+  let usersCache = [];
+  let commentsEnabled = true;
+  let categories = ['Umum', 'Liputan', 'Singkat', 'Arsip'];
 
   async function refreshAdmin() {
-    const { data: newsRows } = await supabase
-      .from('news')
-      .select('id, title, status, source_type, category, media_url, poster_url, slug, summary, narration, is_pinned')
-      .order('created_at', { ascending: false });
+    const profile = getProfile?.();
+    if (!isStaff(profile) || !supabase) {
+      container.classList.add('hidden');
+      container.innerHTML = '';
+      return;
+    }
 
-    newsListEl.innerHTML = (newsRows || [])
-      .map((n) => `
-        <div class="admin-row">
-          <div>
-            <strong>${n.title}</strong>
-            <div class="admin-meta">${n.status} • ${n.source_type} • ${n.category}</div>
-          </div>
-          <div class="admin-actions">
-            <button type="button" data-edit-id="${n.id}">Edit</button>
-            <button type="button" data-del-news="${n.id}">Hapus</button>
-          </div>
+    container.innerHTML = `
+      <div class="panel-header">
+        <strong>Panel Admin &amp; Manajemen User</strong>
+        <button type="button" class="btn-subtle" data-admin-close>Tutup</button>
+      </div>
+      <div class="panel-body">Memuat data...</div>
+    `;
+
+    try {
+      const [{ data: settingsRows }, { data: profilesRows, error: usersErr }] = await Promise.all([
+        supabase.from('site_settings').select('key, value'),
+        supabase
+          .from('profiles')
+          .select('id, email, full_name, role, is_banned, created_at')
+          .order('created_at', { ascending: false })
+          .limit(100),
+      ]);
+
+      if (usersErr) throw usersErr;
+
+      for (const row of settingsRows || []) {
+        if (row.key === 'comments_enabled') commentsEnabled = Boolean(row.value);
+        if (row.key === 'categories' && Array.isArray(row.value)) categories = row.value;
+      }
+      usersCache = profilesRows || [];
+      render();
+    } catch (err) {
+      container.innerHTML = `
+        <div class="panel-header">
+          <strong>Panel Admin</strong>
+          <button type="button" class="btn-subtle" data-admin-close>Tutup</button>
         </div>
-      `)
-      .join('') || '<p class="muted">Belum ada berita.</p>';
-
-    newsListEl.querySelectorAll('[data-edit-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const row = (newsRows || []).find((r) => r.id === btn.dataset.editId);
-        if (!row) return;
-        container.querySelector('#newsId').value = row.id;
-        container.querySelector('#newsTitle').value = row.title;
-        container.querySelector('#newsSlug').value = row.slug;
-        container.querySelector('#newsCategory').value = row.category;
-        container.querySelector('#newsSourceType').value = row.source_type;
-        container.querySelector('#newsMediaUrl').value = row.media_url;
-        container.querySelector('#newsPosterUrl').value = row.poster_url || '';
-        container.querySelector('#newsStatus').value = row.status;
-        container.querySelector('#newsPinned').checked = Boolean(row.is_pinned);
-        container.querySelector('#newsSummary').value = row.summary || '';
-        container.querySelector('#newsNarration').value = row.narration;
-        feedback.textContent = `Mode edit: ${row.title}`;
-      });
-    });
-
-    newsListEl.querySelectorAll('[data-del-news]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        await supabase.from('news').delete().eq('id', btn.dataset.delNews);
-        await refreshAdmin();
-        await onDataChanged?.();
-      });
-    });
-
-    const { data: comments } = await supabase
-      .from('comments')
-      .select('id, body, status, news(title), profiles(email)')
-      .order('created_at', { ascending: false })
-      .limit(30);
-
-    commentsListEl.innerHTML = (comments || [])
-      .map((c) => `
-        <div class="admin-row">
-          <div>
-            <strong>[${c.status}]</strong> ${c.profiles?.email || 'user'} — ${c.body}
-            <div class="admin-meta">Berita: ${c.news?.title || '-'}</div>
-          </div>
-          <div class="admin-actions">
-            <button type="button" data-mod="${c.id}" data-status="approved">Approve</button>
-            <button type="button" data-mod="${c.id}" data-status="hidden">Hide</button>
-            <button type="button" data-del-comment="${c.id}">Hapus</button>
-          </div>
-        </div>
-      `)
-      .join('') || '<p class="muted">Belum ada komentar.</p>';
-
-    commentsListEl.querySelectorAll('[data-mod]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        await supabase.from('comments').update({ status: btn.dataset.status }).eq('id', btn.dataset.mod);
-        await refreshAdmin();
-        await onDataChanged?.();
-      });
-    });
-
-    commentsListEl.querySelectorAll('[data-del-comment]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        await supabase.from('comments').delete().eq('id', btn.dataset.delComment);
-        await refreshAdmin();
-        await onDataChanged?.();
-      });
-    });
+        <div class="panel-body comment-note">Gagal memuat panel admin: ${escapeHtml(err?.message || 'error')}</div>
+      `;
+    }
   }
+
+  function render() {
+    const profile = getProfile?.();
+    const isSuper = profile?.role === 'super_user';
+
+    const rowsHtml = usersCache
+      .map((u) => {
+        const selectOptions = ROLE_OPTIONS.map((opt) => {
+          const disabledAttr = opt.value === 'super_user' && !isSuper ? 'disabled' : '';
+          const selectedAttr = u.role === opt.value ? 'selected' : '';
+          return `<option value="${opt.value}" ${selectedAttr} ${disabledAttr}>${escapeHtml(opt.label)}</option>`;
+        }).join('');
+
+        return `
+          <tr data-user-id="${escapeHtml(u.id)}">
+            <td>
+              <div><strong>${escapeHtml(u.full_name || '-')}</strong></div>
+              <div class="comment-note">${escapeHtml(u.email || '')}</div>
+            </td>
+            <td>
+              <select class="admin-role-select" data-user-id="${escapeHtml(u.id)}">
+                ${selectOptions}
+              </select>
+            </td>
+            <td>
+              <label class="modal-check" style="margin:0;">
+                <input type="checkbox" class="admin-ban-toggle" data-user-id="${escapeHtml(u.id)}" ${u.is_banned ? 'checked' : ''} />
+                Ban
+              </label>
+            </td>
+            <td>
+              <button type="button" class="btn-subtle" data-admin-save-user="${escapeHtml(u.id)}">Simpan</button>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    container.innerHTML = `
+      <div class="panel-header">
+        <strong>Panel Admin &amp; Manajemen User</strong>
+        <button type="button" class="btn-subtle" data-admin-close>Tutup</button>
+      </div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+          <label class="modal-check" style="margin:0;">
+            <input type="checkbox" id="adminCommentsEnabled" ${commentsEnabled ? 'checked' : ''} />
+            Aktifkan Komentar
+          </label>
+          <button type="button" class="btn-subtle" data-admin-save-settings>Simpan Pengaturan</button>
+          <span id="adminStatusMsg" class="comment-note"></span>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;">
+            <thead>
+              <tr>
+                <th style="text-align:left;padding:6px;">Pengguna</th>
+                <th style="text-align:left;padding:6px;">Peran</th>
+                <th style="text-align:left;padding:6px;">Status</th>
+                <th style="text-align:left;padding:6px;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml || '<tr><td colspan="4" class="comment-note">Belum ada pengguna.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  container.addEventListener('click', async (e) => {
+    const profile = getProfile?.();
+    if (!isStaff(profile) || !supabase) return;
+
+    if (e.target.closest('[data-admin-close]')) {
+      container.classList.add('hidden');
+      return;
+    }
+
+    if (e.target.closest('[data-admin-save-settings]')) {
+      const enabled = Boolean(container.querySelector('#adminCommentsEnabled')?.checked);
+      const msgEl = container.querySelector('#adminStatusMsg');
+      const { error } = await supabase.from('site_settings').upsert(
+        [
+          { key: 'comments_enabled', value: enabled },
+          { key: 'categories', value: categories },
+        ],
+        { onConflict: 'key' }
+      );
+      if (msgEl) {
+        msgEl.textContent = error ? `Gagal: ${error.message}` : 'Pengaturan tersimpan.';
+      }
+      await onDataChanged?.();
+      return;
+    }
+
+    const saveBtn = e.target.closest('[data-admin-save-user]');
+    if (saveBtn) {
+      const userId = saveBtn.dataset.adminSaveUser;
+      const roleSelect = container.querySelector(`.admin-role-select[data-user-id="${CSS.escape(userId)}"]`);
+      const banToggle = container.querySelector(`.admin-ban-toggle[data-user-id="${CSS.escape(userId)}"]`);
+      const msgEl = container.querySelector('#adminStatusMsg');
+
+      const nextRole = roleSelect?.value || 'viewer';
+      const nextBanned = Boolean(banToggle?.checked);
+
+      if (nextRole === 'super_user' && profile.role !== 'super_user') {
+        if (msgEl) msgEl.textContent = 'Hanya super_user yang dapat menetapkan role super_user.';
+        return;
+      }
+
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          role: nextRole,
+          is_banned: nextBanned,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', userId);
+
+      if (msgEl) {
+        msgEl.textContent = error ? `Gagal: ${error.message}` : 'Peran pengguna diperbarui.';
+      }
+      if (!error) {
+        await refreshAdmin();
+        await onDataChanged?.();
+      }
+    }
+  });
 
   return { refreshAdmin };
 }

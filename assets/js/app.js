@@ -14,6 +14,7 @@ const state = {
 };
 
 const el = {
+  btnAddNews: document.getElementById('btnAddNews'),
   btnDrawerToggle: document.getElementById('btnDrawerToggle'),
   btnDrawerClose: document.getElementById('btnDrawerClose'),
   drawerBackdrop: document.getElementById('drawerBackdrop'),
@@ -140,7 +141,51 @@ function openEditorModal(context) {
   state.modalContext = context;
   state.lastResolvedMedia = null;
 
-  if (context.mode === 'media') {
+  if (context.mode === 'create-news') {
+    const catList = state.categories.length ? state.categories : ['Umum', 'Liputan', 'Singkat', 'Arsip'];
+    el.editorModalTitle.textContent = 'Tambah Berita';
+    el.btnSubmitEditorModal.textContent = 'Publikasikan';
+    el.editorModalFields.innerHTML = `
+      <label>
+        Judul
+        <input name="title" type="text" placeholder="Judul berita..." required />
+      </label>
+      <label>
+        Kategori
+        <select name="category">
+          ${catList.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
+        </select>
+      </label>
+      <label>
+        Status
+        <select name="status">
+          <option value="published" selected>published</option>
+          <option value="draft">draft</option>
+        </select>
+      </label>
+      <label>
+        Link atau Teks Share Video (YouTube, Drive, TikTok, IG, FB, MP4)
+        <textarea id="mediaLinkInput" name="media_url" rows="2" placeholder="https://..." required></textarea>
+      </label>
+      <div id="mediaLivePreview" class="preview-box"></div>
+      <label class="modal-check">
+        <input name="is_pinned" type="checkbox" />
+        Sematkan sebagai berita UTAMA
+      </label>
+      <label>
+        Narasi
+        <textarea name="narration" rows="6" placeholder="Tulis narasi berita..." required></textarea>
+      </label>
+    `;
+    const input = document.getElementById('mediaLinkInput');
+    const preview = document.getElementById('mediaLivePreview');
+    let debounceTimer = null;
+    renderMediaPreview(preview, detectMediaSource(''), escapeHtml);
+    input.addEventListener('input', () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => updateMediaEditorPreview(input, preview, ''), 260);
+    });
+  } else if (context.mode === 'media') {
     const item = state.newsById.get(context.id);
     if (!item) return;
     el.editorModalTitle.textContent = 'Edit Video';
@@ -275,6 +320,7 @@ async function loadSettings() {
 async function syncAuthUI() {
   if (!supabase) {
     state.profile = null;
+    el.btnAddNews?.classList.add('hidden');
     return;
   }
 
@@ -313,6 +359,7 @@ async function syncAuthUI() {
   const loggedIn = Boolean(user || profile);
   const isSuper = isSuperUserProfile(effectiveProfile);
 
+  el.btnAddNews?.classList.toggle('hidden', !isSuper);
   el.accountIconLogin?.classList.toggle('hidden', loggedIn);
   el.accountAvatarWrap?.classList.toggle('hidden', !loggedIn);
   el.accountRoleBadge?.classList.toggle('hidden', !isSuper);
@@ -541,6 +588,8 @@ async function loadCommentsForNews(newsId, targetEl) {
   }
 }
 
+el.btnAddNews?.addEventListener('click', () => openEditorModal({ mode: 'create-news' }));
+
 el.btnDrawerToggle?.addEventListener('click', () => {
   setAccountMenuOpen(false);
   setDrawerOpen(true);
@@ -683,6 +732,34 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
 
   const ctx = state.modalContext;
   const fd = new FormData(el.editorModalForm);
+
+  if (ctx.mode === 'create-news') {
+    const rawInput = String(fd.get('media_url') || '').trim();
+    const detected =
+      state.lastResolvedMedia?.url && rawInput.includes(state.lastResolvedMedia.url)
+        ? state.lastResolvedMedia
+        : await resolveMediaSource(rawInput, null, '');
+    const status = String(fd.get('status') || 'published');
+    const nowIso = new Date().toISOString();
+
+    const { error } = await supabase.from('news').insert({
+      title: String(fd.get('title') || '').trim(),
+      category: String(fd.get('category') || 'Umum'),
+      status,
+      is_pinned: fd.get('is_pinned') === 'on',
+      source_type: detected.source_type,
+      media_url: detected.url || rawInput,
+      narration: String(fd.get('narration') || ''),
+      published_at: status === 'published' ? nowIso : null,
+      created_at: nowIso,
+      updated_at: nowIso,
+      updated_by: state.profile.id,
+    });
+    if (error) return alert(`Gagal menambah berita: ${error.message}`);
+    closeEditorModal();
+    await loadFeed();
+    return;
+  }
 
   if (ctx.mode === 'media') {
     const currentItem = state.newsById.get(ctx.id);

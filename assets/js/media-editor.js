@@ -46,7 +46,7 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
     : '';
 
   if (!url) {
-    return { source_type: hint || 'mp4', kind: 'empty', embedUrl: null, url: '', videoId: null };
+    return { source_type: hint || 'none', kind: 'empty', embedUrl: null, url: '', videoId: null };
   }
 
   const parsed = safeParseUrl(url);
@@ -67,7 +67,8 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
   }
 
   const drivePathMatch = url.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i);
-  const driveId = drivePathMatch?.[1] || (host.includes('drive.google.com') ? parsed?.searchParams.get('id') : null);
+  const driveId =
+    drivePathMatch?.[1] || (host.includes('drive.google.com') ? parsed?.searchParams.get('id') : null);
   if (driveId) {
     return {
       source_type: 'drive',
@@ -82,7 +83,7 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
     return { source_type: 'mp4', kind: 'video', embedUrl: url, url, videoId: null };
   }
 
-  if (/(?:^|\.)tiktok\.com$\vert{}^(?:vm\vert{}vt)\.tiktok\.com$/i.test(host)) {
+  if (/(?:^|\.)tiktok\.com$/i.test(host) || /^(?:vm|vt)\.tiktok\.com$/i.test(host)) {
     const ttMatch = url.match(/(?:video|photo)\/(\d+)/i);
     const videoId = ttMatch ? ttMatch[1] : null;
     return {
@@ -94,13 +95,14 @@ export function detectMediaSource(rawUrl = '', preferredType = '') {
     };
   }
 
-  const igMatch = url.match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+  const igMatch = url.match(/instagram\.com\/(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
   if (igMatch) {
-    const igCode = igMatch[1];
+    const igKind = igMatch[1].toLowerCase() === 'p' ? 'p' : 'reel';
+    const igCode = igMatch[2];
     return {
       source_type: 'instagram',
       kind: 'iframe',
-      embedUrl: `https://www.instagram.com/p/${igCode}/embed`,
+      embedUrl: `https://www.instagram.com/${igKind}/${igCode}/embed`,
       url,
       videoId: igCode,
     };
@@ -129,11 +131,13 @@ export async function resolveMediaSource(rawUrl = '', signal = null, preferredTy
 
   for (const fetcher of [
     async () => {
-      const res = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(base.url)}`, { signal });
+      const res = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(base.url)}`, {
+        signal,
+      });
       if (!res.ok) return null;
       const data = await res.json();
       const match = String(data?.html || '').match(/data-video-id="(\d+)"|video\/(\d+)/i);
-      const vid = match ? (match[1] || match[2]) : null;
+      const vid = match ? match[1] || match[2] : null;
       if (vid) {
         return {
           ...base,
@@ -146,11 +150,19 @@ export async function resolveMediaSource(rawUrl = '', signal = null, preferredTy
         };
       }
       return data?.thumbnail_url
-        ? { ...base, kind: 'card', title: data?.title || '', author: data?.author_name || '', thumbnail: data.thumbnail_url }
+        ? {
+            ...base,
+            kind: 'card',
+            title: data?.title || '',
+            author: data?.author_name || '',
+            thumbnail: data.thumbnail_url,
+          }
         : null;
     },
     async () => {
-      const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(base.url)}`, { signal });
+      const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(base.url)}`, {
+        signal,
+      });
       if (!res.ok) return null;
       const info = (await res.json())?.data;
       const vid = info?.id ? String(info.id) : null;
@@ -182,7 +194,7 @@ export function renderMediaPreview(previewEl, info, escapeHtml) {
   if (!previewEl) return;
 
   if (!info || info.kind === 'empty') {
-    previewEl.innerHTML = `<div class="preview-meta"><span>Tempel tautan atau teks share video.</span></div>`;
+    previewEl.innerHTML = `<div class="preview-meta"><span>Opsional: kosongkan jika berita tanpa video, atau tempel tautan video.</span></div>`;
     return;
   }
 
@@ -204,7 +216,7 @@ export function renderMediaPreview(previewEl, info, escapeHtml) {
 
   if (info.kind === 'card' && info.thumbnail) {
     previewEl.innerHTML = `
-      <img src="${escapeHtml(info.thumbnail)}" alt="${escapeHtml(info.title || 'Pratinjau Media')}" style="width:100%;aspect-ratio:16/9;object-fit:cover;display:block;" referrerpolicy="no-referrer" />
+      <img src="${escapeHtml(info.thumbnail)}" alt="${escapeHtml(info.title || 'Pratinjau Media')}" style="width:100%;aspect-ratio:16/9;object-fit:cover;display:block;border-radius:10px;" referrerpolicy="no-referrer" />
       <div class="preview-meta"><span><strong>${escapeHtml(info.source_type.toUpperCase())}</strong>${info.title ? ` — ${escapeHtml(info.title)}` : ''}</span><a href="${escapeHtml(info.url)}" target="_blank" rel="noopener noreferrer">Buka</a></div>
     `;
     return;

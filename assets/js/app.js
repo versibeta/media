@@ -40,7 +40,6 @@ const el = {
   accountName: document.getElementById('accountName'),
   accountSub: document.getElementById('accountSub'),
   menuActionLogin: document.getElementById('menuActionLogin'),
-  menuActionRegister: document.getElementById('menuActionRegister'),
   menuActionProfile: document.getElementById('menuActionProfile'),
   menuActionAdmin: document.getElementById('menuActionAdmin'),
   menuActionLogout: document.getElementById('menuActionLogout'),
@@ -66,7 +65,6 @@ let signInWithGoogle = async () => {};
 let signOut = async () => {};
 let getSessionAndProfile = async () => ({ profile: null });
 let adminController = { refreshAdmin: async () => {} };
-let registerModule = null;
 
 const EDIT_PENCIL_SVG = `
   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -82,6 +80,16 @@ function escapeHtml(value = '') {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function normalizeSourceType(item = {}) {
+  const raw = String(item.source_type || '').trim().toLowerCase();
+  if (raw) return raw;
+  const url = String(item.media_url || '').toLowerCase();
+  if (url.includes('tiktok.com')) return 'tiktok';
+  if (url.includes('instagram.com/reel') || url.includes('instagram.com/reels')) return 'reels';
+  if (url.includes('youtube.com/shorts')) return 'shorts';
+  return 'mp4';
 }
 
 function withTimeout(promise, ms = 10000, label = 'permintaan') {
@@ -121,32 +129,6 @@ function closeEditorModal() {
   el.editorModal?.classList.add('hidden');
   el.editorBackdrop?.classList.add('hidden');
   if (el.editorModalFields) el.editorModalFields.innerHTML = '';
-}
-
-async function openRegisterModal() {
-  if (!el.editorModal || !el.editorModalFields) return;
-  if (!registerModule) {
-    try {
-      registerModule = await import('./auth-register.js');
-    } catch (err) {
-      console.warn('auth-register.js tidak tersedia:', err);
-      return;
-    }
-  }
-  if (typeof registerModule.renderRegisterFormHtml !== 'function') return;
-
-  state.previewAbort?.abort();
-  state.previewAbort = null;
-  state.lastResolvedMedia = null;
-  state.modalContext = { mode: 'register' };
-  el.editorModalTitle.textContent = 'Daftar Akun';
-  el.btnSubmitEditorModal.textContent = 'Daftar';
-  el.editorModalFields.innerHTML = registerModule.renderRegisterFormHtml(escapeHtml);
-  el.btnSubmitEditorModal?.classList.add('hidden');
-  setAccountMenuOpen(false);
-  setDrawerOpen(false);
-  el.editorBackdrop?.classList.remove('hidden');
-  el.editorModal?.classList.remove('hidden');
 }
 
 async function updateMediaEditorPreview(input, preview, preferredType = '') {
@@ -401,7 +383,6 @@ async function syncAuthUI() {
   el.accountRoleBadge?.classList.toggle('hidden', !isSuper);
 
   if (el.menuActionLogin) el.menuActionLogin.classList.toggle('hidden', loggedIn);
-  if (el.menuActionRegister) el.menuActionRegister.classList.toggle('hidden', loggedIn);
   if (el.menuActionProfile) el.menuActionProfile.disabled = !loggedIn;
   if (el.menuActionAdmin) el.menuActionAdmin.classList.toggle('hidden', !isSuper);
   if (el.menuActionLogout) el.menuActionLogout.classList.toggle('hidden', !loggedIn);
@@ -442,7 +423,7 @@ async function syncAuthUI() {
 
   if (!isSuper) {
     el.adminPanel?.classList.add('hidden');
-    if (state.modalContext?.mode !== 'register') closeEditorModal();
+    closeEditorModal();
   } else if (el.adminPanel && !el.adminPanel.classList.contains('hidden')) {
     await adminController.refreshAdmin();
   }
@@ -507,12 +488,13 @@ async function loadFeed() {
 
   for (const item of items) {
     state.newsById.set(item.id, item);
+    const sourceType = normalizeSourceType(item);
 
     const article = document.createElement('article');
     article.className = 'news-card';
     article.innerHTML = `
       <div class="media-section">
-        <div class="player-slot"></div>
+        <div class="player-slot" data-source="${escapeHtml(sourceType)}"></div>
         ${
           isSuper
             ? `<button type="button" class="section-edit-btn" data-open-editor="media" data-id="${escapeHtml(item.id)}" title="Edit video" aria-label="Edit video">${EDIT_PENCIL_SVG}</button>`
@@ -526,7 +508,7 @@ async function loadFeed() {
           ${isSuper && item.status !== 'published' ? `<span class="badge-pin">${escapeHtml(item.status)}</span>` : ''}
           <span>${escapeHtml(item.category || 'Umum')}</span>
           <span>•</span>
-          <span>${escapeHtml(String(item.source_type || 'mp4').toUpperCase())}</span>
+          <span>${escapeHtml(sourceType.toUpperCase())}</span>
         </div>
         ${
           isSuper
@@ -563,7 +545,7 @@ async function loadFeed() {
     el.newsFeed.appendChild(article);
 
     const playerSlot = article.querySelector('.player-slot');
-    if (playerSlot) renderMediaPlayer(playerSlot, item);
+    if (playerSlot) renderMediaPlayer(playerSlot, { ...item, source_type: sourceType });
 
     const commentsList = article.querySelector('.comments-list');
     if (commentsList) loadCommentsForNews(item.id, commentsList);
@@ -646,8 +628,6 @@ el.menuActionLogin?.addEventListener('click', () => {
   setAccountMenuOpen(false);
   signInWithGoogle(`${window.location.origin}/`);
 });
-
-el.menuActionRegister?.addEventListener('click', openRegisterModal);
 
 el.menuActionProfile?.addEventListener('click', () => {
   if (!state.profile) return;
@@ -746,54 +726,7 @@ el.newsFeed?.addEventListener('click', async (e) => {
   }
 });
 
-el.editorModal?.addEventListener('submit', async (e) => {
-  const registerForm = e.target.closest('#registerAccountForm');
-  if (registerForm) {
-    e.preventDefault();
-    if (!supabase) return;
-
-    if (!registerModule) {
-      try {
-        registerModule = await import('./auth-register.js');
-      } catch (err) {
-        console.warn('auth-register.js tidak tersedia:', err);
-        return;
-      }
-    }
-    if (typeof registerModule.registerWithEmail !== 'function') return;
-
-    const fd = new FormData(registerForm);
-    const statusEl = registerForm.querySelector('#registerStatusMsg');
-    const submitBtn = registerForm.querySelector('button[type="submit"]');
-    if (submitBtn) submitBtn.disabled = true;
-    if (statusEl) statusEl.textContent = 'Mendaftarkan akun...';
-
-    const { data, error } = await registerModule.registerWithEmail({
-      supabase,
-      fullName: fd.get('full_name'),
-      email: fd.get('email'),
-      password: fd.get('password'),
-      redirectTo: `${window.location.origin}/`,
-    });
-
-    if (submitBtn) submitBtn.disabled = false;
-
-    if (error) {
-      if (statusEl) statusEl.textContent = `Gagal: ${error.message}`;
-      return;
-    }
-
-    if (data?.session) {
-      closeEditorModal();
-      await syncAuthUI();
-      await loadFeed();
-    } else if (statusEl) {
-      statusEl.textContent = 'Akun dibuat. Cek inbox/spam email untuk verifikasi lalu login.';
-    }
-    return;
-  }
-
-  if (e.target !== el.editorModalForm) return;
+el.editorModalForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!isSuperUserProfile(state.profile) || !state.modalContext || !supabase) return;
 

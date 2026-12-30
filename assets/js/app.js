@@ -62,6 +62,24 @@ function escapeHtml(value = '') {
     .replace(/'/g, '&#39;');
 }
 
+function safeCssEscape(value = '') {
+  const str = String(value ?? '');
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(str);
+  }
+  return str.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+}
+
+function withTimeout(promise, ms = 8000, label = 'Permintaan') {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timeout (${ms}ms)`)), ms);
+  });
+  return Promise.race([Promise.resolve(promise), timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 function isStaff(profile) {
   return Boolean(
     profile &&
@@ -123,9 +141,7 @@ function renderAccountUI() {
   const staff = isStaff(p);
 
   if (!user) {
-    els.accountTrigger.innerHTML = `
-      <span class="account-signin-icon" aria-hidden="true">Masuk</span>
-    `;
+    els.accountTrigger.innerHTML = `<span class="account-signin-icon" aria-hidden="true">Masuk</span>`;
     els.accountDropdown.innerHTML = `
       <div class="dropdown-meta">
         <div class="dropdown-title">Tamu</div>
@@ -170,57 +186,72 @@ function renderAccountUI() {
 
 async function loadProfile() {
   const user = state.session?.user;
-  if (!user) {
+  if (!user || !state.supabase) {
     state.profile = null;
     renderAccountUI();
     return;
   }
 
-  const { data, error } = await state.supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .maybeSingle();
+  try {
+    const { data, error } = await withTimeout(
+      state.supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+      7000,
+      'Profil'
+    );
 
-  if (error) {
-    console.warn('Gagal memuat profil:', error.message);
+    if (error) {
+      console.warn('Gagal memuat profil:', error.message);
+      state.profile = { id: user.id, role: 'reader', full_name: user.email };
+    } else {
+      state.profile = data || { id: user.id, role: 'reader', full_name: user.email };
+    }
+  } catch (err) {
+    console.warn('Timeout/error profil:', err);
     state.profile = { id: user.id, role: 'reader', full_name: user.email };
-  } else {
-    state.profile = data || { id: user.id, role: 'reader', full_name: user.email };
   }
 
   renderAccountUI();
 }
 
 async function loadComments(newsId) {
-  const res = await fetchSimpleComments({
-    supabase: state.supabase,
-    newsId,
-    profile: state.profile,
-    escapeHtml,
-  });
-  state.commentsByNews.set(newsId, res);
+  if (!newsId || !state.supabase) return;
 
-  const box = document.querySelector(`[data-comments-list="${CSS.escape(newsId)}"]`);
-  if (box) {
-    box.innerHTML = res.html;
+  const box = document.querySelector(`[data-comments-list="${safeCssEscape(newsId)}"]`);
+
+  try {
+    const res = await withTimeout(
+      fetchSimpleComments({
+        supabase: state.supabase,
+        newsId,
+        profile: state.profile,
+        escapeHtml,
+      }),
+      7000,
+      'Komentar'
+    );
+    state.commentsByNews.set(newsId, res);
+    if (box) box.innerHTML = res.html;
+  } catch (err) {
+    const fallbackHtml = `<p class="comment-note">Komentar belum tersedia (${escapeHtml(err.message || 'timeout')}).</p>`;
+    if (box) box.innerHTML = fallbackHtml;
   }
 }
 
 function renderNewsCard(item) {
+  const id = String(item.id || '');
   const staff = isStaff(state.profile);
   const dateStr = formatDateId(item.published_at || item.created_at);
-  const cachedComments = state.commentsByNews.get(item.id);
+  const cachedComments = state.commentsByNews.get(id);
   const commentsHtml = cachedComments?.html || '<p class="comment-note">Memuat komentar...</p>';
   const showMedia = hasMedia(item);
 
   const mediaSectionHtml = showMedia
     ? `
       <div class="media-section">
-        <div class="player-slot" data-source="${escapeHtml(item.source_type || 'none')}" data-media-slot="${escapeHtml(item.id)}"></div>
+        <div class="player-slot" data-source="${escapeHtml(item.source_type || 'none')}" data-media-slot="${escapeHtml(id)}"></div>
         ${
           staff
-            ? `<button type="button" class="section-edit-btn" title="Edit media" data-action="edit-media" data-id="${escapeHtml(item.id)}">✎</button>`
+            ? `<button type="button" class="section-edit-btn" title="Edit media" data-action="edit-media" data-id="${escapeHtml(id)}">✎</button>`
             : ''
         }
       </div>
@@ -228,7 +259,7 @@ function renderNewsCard(item) {
     : '';
 
   return `
-    <article class="news-card" data-news-id="${escapeHtml(item.id)}">
+    <article class="news-card" data-news-id="${escapeHtml(id)}">
       ${mediaSectionHtml}
       <div class="card-topbar">
         <div class="meta">
@@ -241,8 +272,8 @@ function renderNewsCard(item) {
         ${
           staff
             ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
-                 <button type="button" class="btn-subtle" data-action="edit-news" data-id="${escapeHtml(item.id)}">Edit</button>
-                 <button type="button" class="btn-subtle" data-action="delete-news" data-id="${escapeHtml(item.id)}">Hapus</button>
+                 <button type="button" class="btn-subtle" data-action="edit-news" data-id="${escapeHtml(id)}">Edit</button>
+                 <button type="button" class="btn-subtle" data-action="delete-news" data-id="${escapeHtml(id)}">Hapus</button>
                </div>`
             : ''
         }
@@ -252,16 +283,16 @@ function renderNewsCard(item) {
         <div class="narration">${escapeHtml(item.body || item.narration || '')}</div>
         ${
           staff && !showMedia
-            ? `<button type="button" class="section-edit-btn" title="Tambah / edit media" data-action="edit-media" data-id="${escapeHtml(item.id)}">✎</button>`
+            ? `<button type="button" class="section-edit-btn" title="Tambah / edit media" data-action="edit-media" data-id="${escapeHtml(id)}">✎</button>`
             : ''
         }
       </div>
       <div class="comments-box">
-        <div class="comments-list" data-comments-list="${escapeHtml(item.id)}">${commentsHtml}</div>
+        <div class="comments-list" data-comments-list="${escapeHtml(id)}">${commentsHtml}</div>
         ${
           state.session?.user
             ? `
-              <form class="comment-form" data-comment-form="${escapeHtml(item.id)}">
+              <form class="comment-form" data-comment-form="${escapeHtml(id)}">
                 <input type="text" name="body" placeholder="Tulis komentar..." required />
                 <button type="submit" class="btn-primary">Kirim</button>
               </form>
@@ -276,10 +307,11 @@ function renderNewsCard(item) {
 function renderFeed() {
   if (!els.newsFeed) return;
 
+  const validItems = (Array.isArray(state.news) ? state.news : []).filter((n) => n && n.id);
   const filtered =
     state.category === 'Semua'
-      ? state.news
-      : state.news.filter((n) => (n.category || 'Nasional') === state.category);
+      ? validItems
+      : validItems.filter((n) => (n.category || 'Nasional') === state.category);
 
   if (!filtered.length) {
     setFeedMessage('<p class="muted">Belum ada berita pada kategori ini.</p>');
@@ -289,19 +321,29 @@ function renderFeed() {
   els.newsFeed.innerHTML = filtered.map(renderNewsCard).join('');
 
   for (const item of filtered) {
-    const slot = els.newsFeed.querySelector(`[data-media-slot="${CSS.escape(item.id)}"]`);
+    const id = String(item.id);
+    const slot = els.newsFeed.querySelector(`[data-media-slot="${safeCssEscape(id)}"]`);
     if (slot && hasMedia(item)) {
-      renderMediaIntoSlot({
-        slot,
-        url: item.media_url,
-        sourceType: item.source_type,
-      });
+      try {
+        renderMediaIntoSlot({
+          slot,
+          url: item.media_url,
+          sourceType: item.source_type,
+        });
+      } catch (err) {
+        console.warn('Render media gagal:', err);
+      }
     }
-    loadComments(item.id);
+    void loadComments(id);
   }
 }
 
 async function loadFeed() {
+  if (!state.supabase) {
+    setFeedMessage('<p class="muted">Klien Supabase belum siap.</p>');
+    return;
+  }
+
   setFeedMessage('<p class="muted">Memuat edisi berita...</p>');
 
   let query = state.supabase
@@ -315,14 +357,20 @@ async function loadFeed() {
     query = query.eq('status', 'published');
   }
 
-  const { data, error } = await query;
-  if (error) {
-    setFeedMessage(`<p class="muted">Gagal memuat berita: ${escapeHtml(error.message)}</p>`);
-    return;
-  }
+  try {
+    const { data, error } = await withTimeout(query, 10000, 'Memuat berita');
+    if (error) {
+      setFeedMessage(`<p class="muted">Gagal memuat berita: ${escapeHtml(error.message)}</p>`);
+      return;
+    }
 
-  state.news = Array.isArray(data) ? data : [];
-  renderFeed();
+    state.news = Array.isArray(data) ? data : [];
+    renderFeed();
+  } catch (err) {
+    setFeedMessage(
+      `<p class="muted">Gagal memuat berita: ${escapeHtml(err?.message || String(err))}</p>`
+    );
+  }
 }
 
 async function insertNewsWithFallback(payload) {
@@ -585,24 +633,35 @@ function bindEvents() {
 async function initApp() {
   renderDrawerNav();
   bindEvents();
+  setFeedMessage('<p class="muted">Memuat edisi berita...</p>');
 
   try {
-    state.supabase = await getSupabaseClient();
+    state.supabase = await withTimeout(getSupabaseClient(), 7000, 'Supabase client');
   } catch (err) {
-    setFeedMessage(`<p class="muted">Gagal inisialisasi Supabase: ${escapeHtml(err.message || String(err))}</p>`);
+    setFeedMessage(
+      `<p class="muted">Gagal inisialisasi Supabase: ${escapeHtml(err?.message || String(err))}</p>`
+    );
     return;
   }
 
-  initAdminPanel({
-    supabase: state.supabase,
-    container: els.adminSection,
-    onUpdated: loadFeed,
-  });
+  try {
+    initAdminPanel({
+      supabase: state.supabase,
+      container: els.adminSection,
+      onUpdated: loadFeed,
+    });
+  } catch (err) {
+    console.warn('initAdminPanel gagal:', err);
+  }
 
-  const {
-    data: { session },
-  } = await state.supabase.auth.getSession();
-  state.session = session;
+  try {
+    const authRes = await withTimeout(state.supabase.auth.getSession(), 7000, 'Auth session');
+    state.session = authRes?.data?.session || null;
+  } catch (err) {
+    console.warn('getSession gagal:', err);
+    state.session = null;
+  }
+
   await loadProfile();
   await loadFeed();
 
@@ -614,4 +673,4 @@ async function initApp() {
 }
 
 window.__mediaPreviewHelper = { detectMediaSource, buildMediaPreviewHtml };
-initApp();
+void initApp();

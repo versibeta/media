@@ -1,7 +1,7 @@
 import { supabase, signInWithGoogle, signOut, getSessionAndProfile } from './supabase-client.js';
 import { renderMediaPlayer } from './media-renderer.js';
 import { mountAdminPanel } from './admin-panel.js';
-import { detectMediaSource, renderMediaPreview } from './media-editor.js';
+import { detectMediaSource, resolveMediaSource, renderMediaPreview } from './media-editor.js';
 
 const state = {
   category: 'Semua',
@@ -11,6 +11,8 @@ const state = {
   newsById: new Map(),
   commentsById: new Map(),
   modalContext: null,
+  previewAbort: null,
+  lastResolvedMedia: null,
 };
 
 const el = {
@@ -73,6 +75,14 @@ function escapeHtml(value = '') {
     .replace(/'/g, '&#39;');
 }
 
+function withTimeout(promise, ms = 10000, label = 'permintaan') {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timeout memuat ${label}`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 function isSuperUserProfile(profile) {
   return Boolean(
     profile &&
@@ -94,15 +104,42 @@ function setAccountMenuOpen(open) {
 }
 
 function closeEditorModal() {
+  state.previewAbort?.abort();
+  state.previewAbort = null;
+  state.lastResolvedMedia = null;
   state.modalContext = null;
   el.editorModal?.classList.add('hidden');
   el.editorBackdrop?.classList.add('hidden');
   if (el.editorModalFields) el.editorModalFields.innerHTML = '';
 }
 
+async function updateMediaEditorPreview(input, preview, preferredType = '') {
+  state.previewAbort?.abort();
+  const controller = new AbortController();
+  state.previewAbort = controller;
+
+  const instant = detectMediaSource(input.value, preferredType);
+  state.lastResolvedMedia = instant;
+  renderMediaPreview(preview, instant, escapeHtml);
+
+  if (!instant.url || instant.kind === 'empty') return;
+
+  if (instant.source_type === 'tiktok' && !instant.videoId) {
+    preview.insertAdjacentHTML(
+      'beforeend',
+      `<div class="preview-meta"><span>Mengambil pratinjau TikTok...</span></div>`
+    );
+    const resolved = await resolveMediaSource(input.value, controller.signal, preferredType);
+    if (controller.signal.aborted) return;
+    state.lastResolvedMedia = resolved;
+    renderMediaPreview(preview, resolved, escapeHtml);
+  }
+}
+
 function openEditorModal(context) {
   if (!isSuperUserProfile(state.profile)) return;
   state.modalContext = context;
+  state.lastResolvedMedia = null;
 
   if (context.mode === 'media') {
     const item = state.newsById.get(context.id);
@@ -111,15 +148,23 @@ function openEditorModal(context) {
     el.btnSubmitEditorModal.textContent = 'Save';
     el.editorModalFields.innerHTML = `
       <label>
-        Paste Link Video (YouTube, Drive, TikTok, IG, FB, MP4)
-        <input id="mediaLinkInput" name="media_url" type="url" value="${escapeHtml(item.media_url || '')}" placeholder="https://..." required />
+        Paste Link atau Teks Share Video (YouTube, Drive, TikTok, IG, FB, MP4)
+        <textarea id="mediaLinkInput" name="media_url" rows="2" placeholder="https://..." required>${escapeHtml(item.media_url || '')}</textarea>
       </label>
       <div id="mediaLivePreview" class="preview-box"></div>
     `;
     const input = document.getElementById('mediaLinkInput');
     const preview = document.getElementById('mediaLivePreview');
-    renderMediaPreview(preview, input.value, escapeHtml);
-    input.addEventListener('input', () => renderMediaPreview(preview, input.value, escapeHtml));
+    let debounceTimer = null;
+
+    updateMediaEditorPreview(input, preview, item.source_type || '');
+    input.addEventListener('input', () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(
+        () => updateMediaEditorPreview(input, preview, item.source_type || ''),
+        260
+      );
+    });
   } else if (context.mode === 'narration') {
     const item = state.newsById.get(context.id);
     if (!item) return;
@@ -137,7 +182,10 @@ function openEditorModal(context) {
         Kategori
         <select name="category">
           ${catList
-            .map((c) => `<option value="${escapeHtml(c)}" ${item.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`)
+            .map(
+              (c) =>
+                `<option value="${escapeHtml(c)}" ${item.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`
+            )
             .join('')}
         </select>
       </label>
@@ -204,7 +252,11 @@ function renderDrawerCategories() {
 
 async function loadSettings() {
   try {
-    const { data, error } = await supabase.from('site_settings').select('key, value');
+    const { data, error } = await withTimeout(
+      supabase.from('site_settings').select('key, value'),
+      8000,
+      'pengaturan'
+    );
     if (error) {
       console.warn('Gagal memuat site_settings:', error.message);
     } else {
@@ -224,30 +276,32 @@ async function syncAuthUI() {
   let profile = null;
 
   try {
-    const { data } = await supabase.auth.getSession();
+    const { data } = await withTimeout(supabase.auth.getSession(), 8000, 'sesi');
     session = data?.session ?? null;
   } catch (err) {
     console.warn('Gagal mengambil session:', err);
   }
 
   try {
-    const res = await getSessionAndProfile();
+    const res = await withTimeout(getSessionAndProfile(), 8000, 'profil');
     profile = res?.profile ?? null;
   } catch (err) {
     console.warn('Gagal mengambil profile:', err);
   }
 
   const user = session?.user ?? null;
-  const effectiveProfile = profile || (user
-    ? {
-        id: user.id,
-        email: user.email,
-        full_name: user.user_metadata?.full_name || user.user_metadata?.name || user.email,
-        avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || '',
-        role: 'viewer',
-        is_banned: false,
-      }
-    : null);
+  const effectiveProfile =
+    profile ||
+    (user
+      ? {
+          id: user.id,
+          email: user.email,
+          full_name: user.user_metadata?.full_name || user.user_metadata?.name || user.email,
+          avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || '',
+          role: 'viewer',
+          is_banned: false,
+        }
+      : null);
 
   state.profile = effectiveProfile;
   const loggedIn = Boolean(user || profile);
@@ -304,27 +358,50 @@ async function syncAuthUI() {
   }
 }
 
+function renderFeedError(message) {
+  if (!el.newsFeed) return;
+  el.newsFeed.innerHTML = `
+    <div class="skeleton-card">
+      <p class="muted">Gagal memuat berita: ${escapeHtml(message)}</p>
+      <div style="margin-top:10px;">
+        <button type="button" class="btn-subtle" data-retry-feed>Coba Lagi</button>
+      </div>
+    </div>
+  `;
+}
+
 async function loadFeed() {
   if (!el.newsFeed) return;
   const isSuper = isSuperUserProfile(state.profile);
 
-  let q = supabase
-    .from('news')
-    .select('*')
-    .order('is_pinned', { ascending: false })
-    .order('published_at', { ascending: false, nullsLast: true });
+  const runQuery = async (orderCol) => {
+    let q = supabase
+      .from('news')
+      .select('*')
+      .order('is_pinned', { ascending: false })
+      .order(orderCol, { ascending: false, nullsFirst: false });
 
-  if (!isSuper) q = q.eq('status', 'published');
-  if (state.category !== 'Semua') q = q.eq('category', state.category);
+    if (!isSuper) q = q.eq('status', 'published');
+    if (state.category !== 'Semua') q = q.eq('category', state.category);
+    return withTimeout(q, 12000, 'berita');
+  };
 
-  const { data: items, error } = await q;
+  let { data: items, error } = await runQuery('published_at');
+  if (error && /published_at/i.test(error.message || '')) {
+    ({ data: items, error } = await runQuery('created_at'));
+  }
+
   if (error) {
-    el.newsFeed.innerHTML = `<p>Gagal memuat berita: ${escapeHtml(error.message)}</p>`;
+    renderFeedError(error.message);
     return;
   }
 
   if (!items?.length) {
-    el.newsFeed.innerHTML = `<p class="muted">Belum ada berita terbit untuk kategori ini.</p>`;
+    el.newsFeed.innerHTML = `
+      <div class="skeleton-card">
+        <p class="muted">Belum ada berita untuk kategori ini.</p>
+      </div>
+    `;
     return;
   }
 
@@ -407,7 +484,7 @@ async function loadCommentsForNews(newsId, targetEl) {
       .order('created_at', { ascending: false });
 
     if (!isSuper) q = q.eq('status', 'approved');
-    let { data, error } = await q;
+    let { data, error } = await withTimeout(q, 8000, 'komentar');
 
     if (error) {
       let fb = supabase
@@ -416,7 +493,7 @@ async function loadCommentsForNews(newsId, targetEl) {
         .eq('news_id', newsId)
         .order('created_at', { ascending: false });
       if (!isSuper) fb = fb.eq('status', 'approved');
-      data = (await fb).data;
+      data = (await withTimeout(fb, 8000, 'komentar')).data;
     }
 
     for (const c of data || []) {
@@ -533,6 +610,12 @@ el.accountAvatarImg?.addEventListener('error', () => {
 });
 
 el.newsFeed?.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-retry-feed]')) {
+    el.newsFeed.innerHTML = `<div class="skeleton-card">Memuat edisi berita...</div>`;
+    await initApp();
+    return;
+  }
+
   if (!isSuperUserProfile(state.profile)) return;
 
   const openBtn = e.target.closest('[data-open-editor]');
@@ -590,13 +673,19 @@ el.editorModalForm?.addEventListener('submit', async (e) => {
   const fd = new FormData(el.editorModalForm);
 
   if (ctx.mode === 'media') {
-    const rawUrl = String(fd.get('media_url') || '').trim();
-    const detected = detectMediaSource(rawUrl);
+    const currentItem = state.newsById.get(ctx.id);
+    const rawInput = String(fd.get('media_url') || '').trim();
+    const detected =
+      state.lastResolvedMedia?.url && rawInput.includes(state.lastResolvedMedia.url)
+        ? state.lastResolvedMedia
+        : await resolveMediaSource(rawInput, null, currentItem?.source_type || '');
+    const cleanUrl = detected.url || rawInput;
+
     const { error } = await supabase
       .from('news')
       .update({
         source_type: detected.source_type,
-        media_url: rawUrl,
+        media_url: cleanUrl,
         updated_at: new Date().toISOString(),
         updated_by: state.profile.id,
       })
@@ -683,9 +772,7 @@ async function initApp() {
     await loadFeed();
   } catch (err) {
     console.error('loadFeed error:', err);
-    if (el.newsFeed) {
-      el.newsFeed.innerHTML = `<p>Gagal memuat berita: ${escapeHtml(err?.message || 'kesalahan jaringan')}</p>`;
-    }
+    renderFeedError(err?.message || 'kesalahan jaringan');
   }
 }
 

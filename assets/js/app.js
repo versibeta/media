@@ -7,6 +7,7 @@ import {
   updateSimpleComment,
   deleteSimpleComment,
 } from './comments-simple.js';
+import { registerWithEmail, renderRegisterFormHtml } from './auth-register.js';
 
 const state = {
   category: 'Semua',
@@ -40,6 +41,7 @@ const el = {
   accountName: document.getElementById('accountName'),
   accountSub: document.getElementById('accountSub'),
   menuActionLogin: document.getElementById('menuActionLogin'),
+  menuActionRegister: document.getElementById('menuActionRegister'),
   menuActionProfile: document.getElementById('menuActionProfile'),
   menuActionAdmin: document.getElementById('menuActionAdmin'),
   menuActionLogout: document.getElementById('menuActionLogout'),
@@ -115,9 +117,26 @@ function closeEditorModal() {
   state.previewAbort = null;
   state.lastResolvedMedia = null;
   state.modalContext = null;
+  el.btnSubmitEditorModal?.classList.remove('hidden');
   el.editorModal?.classList.add('hidden');
   el.editorBackdrop?.classList.add('hidden');
   if (el.editorModalFields) el.editorModalFields.innerHTML = '';
+}
+
+function openRegisterModal() {
+  if (!el.editorModal || !el.editorModalFields) return;
+  state.previewAbort?.abort();
+  state.previewAbort = null;
+  state.lastResolvedMedia = null;
+  state.modalContext = { mode: 'register' };
+  el.editorModalTitle.textContent = 'Daftar Akun';
+  el.btnSubmitEditorModal.textContent = 'Daftar';
+  el.editorModalFields.innerHTML = renderRegisterFormHtml(escapeHtml);
+  el.btnSubmitEditorModal?.classList.add('hidden');
+  setAccountMenuOpen(false);
+  setDrawerOpen(false);
+  el.editorBackdrop?.classList.remove('hidden');
+  el.editorModal?.classList.remove('hidden');
 }
 
 async function updateMediaEditorPreview(input, preview, preferredType = '') {
@@ -147,6 +166,7 @@ function openEditorModal(context) {
   if (!isSuperUserProfile(state.profile)) return;
   state.modalContext = context;
   state.lastResolvedMedia = null;
+  el.btnSubmitEditorModal?.classList.remove('hidden');
 
   if (context.mode === 'create-news') {
     const catList = state.categories.length ? state.categories : ['Umum', 'Liputan', 'Singkat', 'Arsip'];
@@ -371,6 +391,7 @@ async function syncAuthUI() {
   el.accountRoleBadge?.classList.toggle('hidden', !isSuper);
 
   if (el.menuActionLogin) el.menuActionLogin.classList.toggle('hidden', loggedIn);
+  if (el.menuActionRegister) el.menuActionRegister.classList.toggle('hidden', loggedIn);
   if (el.menuActionProfile) el.menuActionProfile.disabled = !loggedIn;
   if (el.menuActionAdmin) el.menuActionAdmin.classList.toggle('hidden', !isSuper);
   if (el.menuActionLogout) el.menuActionLogout.classList.toggle('hidden', !loggedIn);
@@ -411,7 +432,7 @@ async function syncAuthUI() {
 
   if (!isSuper) {
     el.adminPanel?.classList.add('hidden');
-    closeEditorModal();
+    if (state.modalContext?.mode !== 'register') closeEditorModal();
   } else if (el.adminPanel && !el.adminPanel.classList.contains('hidden')) {
     await adminController.refreshAdmin();
   }
@@ -616,6 +637,8 @@ el.menuActionLogin?.addEventListener('click', () => {
   signInWithGoogle(`${window.location.origin}/`);
 });
 
+el.menuActionRegister?.addEventListener('click', openRegisterModal);
+
 el.menuActionProfile?.addEventListener('click', () => {
   if (!state.profile) return;
   setAccountMenuOpen(false);
@@ -698,7 +721,11 @@ el.newsFeed?.addEventListener('click', async (e) => {
       if (error) return alert(`Gagal mengubah status komentar: ${error.message}`);
     } else if (action === 'delete') {
       if (!confirm('Hapus komentar ini?')) return;
-      const { error } = await deleteSimpleComment({ supabase, commentId: cid });
+      const { error } = await deleteSimpleComment({
+        supabase,
+        commentId: cid,
+        profile: state.profile,
+      });
       if (error) return alert(`Gagal hapus komentar: ${error.message}`);
       state.commentsById.delete(cid);
     }
@@ -709,7 +736,44 @@ el.newsFeed?.addEventListener('click', async (e) => {
   }
 });
 
-el.editorModalForm?.addEventListener('submit', async (e) => {
+el.editorModal?.addEventListener('submit', async (e) => {
+  const registerForm = e.target.closest('#registerAccountForm');
+  if (registerForm) {
+    e.preventDefault();
+    if (!supabase) return;
+
+    const fd = new FormData(registerForm);
+    const statusEl = registerForm.querySelector('#registerStatusMsg');
+    const submitBtn = registerForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    if (statusEl) statusEl.textContent = 'Mendaftarkan akun...';
+
+    const { data, error } = await registerWithEmail({
+      supabase,
+      fullName: fd.get('full_name'),
+      email: fd.get('email'),
+      password: fd.get('password'),
+      redirectTo: `${window.location.origin}/`,
+    });
+
+    if (submitBtn) submitBtn.disabled = false;
+
+    if (error) {
+      if (statusEl) statusEl.textContent = `Gagal: ${error.message}`;
+      return;
+    }
+
+    if (data?.session) {
+      closeEditorModal();
+      await syncAuthUI();
+      await loadFeed();
+    } else if (statusEl) {
+      statusEl.textContent = 'Akun dibuat. Cek inbox/spam email untuk verifikasi lalu login.';
+    }
+    return;
+  }
+
+  if (e.target !== el.editorModalForm) return;
   e.preventDefault();
   if (!isSuperUserProfile(state.profile) || !state.modalContext || !supabase) return;
 

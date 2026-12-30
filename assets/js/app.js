@@ -101,17 +101,38 @@ async function loadSettings() {
 }
 
 async function syncAuthUI() {
+  let session = null;
   let profile = null;
+
+  try {
+    const { data } = await supabase.auth.getSession();
+    session = data?.session ?? null;
+  } catch (err) {
+    console.warn('Gagal mengambil session:', err);
+  }
+
   try {
     const res = await getSessionAndProfile();
     profile = res?.profile ?? null;
   } catch (err) {
-    console.warn('Gagal sinkronisasi sesi:', err);
+    console.warn('Gagal mengambil profile:', err);
   }
 
-  state.profile = profile;
-  const loggedIn = Boolean(profile);
-  const isAdmin = loggedIn && profile.role === 'admin' && !profile.is_banned;
+  const user = session?.user ?? null;
+  const effectiveProfile = profile || (user
+    ? {
+        id: user.id,
+        email: user.email,
+        full_name: user.user_metadata?.full_name || user.user_metadata?.name || user.email,
+        avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || '',
+        role: 'viewer',
+        is_banned: false,
+      }
+    : null);
+
+  state.profile = effectiveProfile;
+  const loggedIn = Boolean(user || profile);
+  const isAdmin = Boolean(profile && profile.role === 'admin' && !profile.is_banned);
 
   el.accountIconLogin?.classList.toggle('hidden', loggedIn);
   el.accountAvatarWrap?.classList.toggle('hidden', !loggedIn);
@@ -123,15 +144,15 @@ async function syncAuthUI() {
   if (el.menuActionLogout) el.menuActionLogout.classList.toggle('hidden', !loggedIn);
   if (el.drawerAdminSection) el.drawerAdminSection.classList.toggle('hidden', !isAdmin);
 
-  if (loggedIn) {
-    const displayName = profile.full_name || profile.email || 'Pengguna';
-    const roleLabel = profile.role || 'viewer';
+  if (loggedIn && effectiveProfile) {
+    const displayName = effectiveProfile.full_name || effectiveProfile.email || 'Pengguna';
+    const roleLabel = profile?.role || 'viewer';
     if (el.accountName) el.accountName.textContent = displayName;
-    if (el.accountSub) el.accountSub.textContent = `${profile.email || ''} • ${roleLabel}`;
-    if (el.accountAvatarFallback) el.accountAvatarFallback.textContent = getInitials(profile);
+    if (el.accountSub) el.accountSub.textContent = `${effectiveProfile.email || ''} • ${roleLabel}`;
+    if (el.accountAvatarFallback) el.accountAvatarFallback.textContent = getInitials(effectiveProfile);
 
-    if (profile.avatar_url && el.accountAvatarImg) {
-      el.accountAvatarImg.src = profile.avatar_url;
+    if (effectiveProfile.avatar_url && el.accountAvatarImg) {
+      el.accountAvatarImg.src = effectiveProfile.avatar_url;
       el.accountAvatarImg.alt = displayName;
       el.accountAvatarImg.classList.remove('hidden');
       el.accountAvatarFallback?.classList.add('hidden');
@@ -143,7 +164,7 @@ async function syncAuthUI() {
     if (el.profileContent) {
       el.profileContent.innerHTML = `
         <div><strong>Nama:</strong> ${escapeHtml(displayName)}</div>
-        <div><strong>Email:</strong> ${escapeHtml(profile.email || '-')}</div>
+        <div><strong>Email:</strong> ${escapeHtml(effectiveProfile.email || '-')}</div>
         <div><strong>Peran:</strong> ${escapeHtml(roleLabel)}</div>
       `;
     }

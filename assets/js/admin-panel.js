@@ -20,13 +20,7 @@ function formatDateId(value) {
 }
 
 function getSourcePerson(row = {}) {
-  return (
-    row.narasumber ||
-    row.source_name ||
-    row.author_name ||
-    row.author ||
-    'Redaksi'
-  );
+  return row.narasumber || row.source_name || row.author_name || row.author || 'Redaksi';
 }
 
 function isAllowed(profile) {
@@ -87,12 +81,14 @@ export function mountAdminPanel(container, { getProfile, onDataChanged } = {}) {
         .map((item) => {
           const dateLabel = formatDateId(item.published_at || item.created_at);
           const person = getSourcePerson(item);
+          const hasMedia = Boolean(String(item.media_url || '').trim());
           return `
             <div class="comment-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
               <div style="min-width:0;flex:1 1 220px;">
                 <strong>${escapeHtml(item.title || '(Tanpa judul)')}</strong>
                 <div class="muted" style="font-size:0.78rem;">
                   ${escapeHtml(item.category || 'Umum')} • ${escapeHtml(item.status || 'draft')}
+                  • ${hasMedia ? 'Video' : 'Tanpa video'}
                   • Narasumber: ${escapeHtml(person)} • ${escapeHtml(dateLabel)}
                   ${item.is_pinned ? '• <span class="badge-pin">UTAMA</span>' : ''}
                 </div>
@@ -130,7 +126,7 @@ export function mountAdminPanel(container, { getProfile, onDataChanged } = {}) {
       body.innerHTML = comments
         .map((c) => {
           const dateLabel = formatDateId(c.created_at);
-          const author = c.author_name || c.profiles?.full_name || 'Pengguna';
+          const author = c.author_name || 'Pengguna';
           return `
             <div class="comment-item" style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
               <div style="min-width:0;flex:1 1 220px;">

@@ -380,6 +380,9 @@ export function openEditorModal({
 
   mediaInput?.addEventListener('input', () => {
     const val = String(mediaInput.value || '').trim();
+    // Batalkan preview lama segera saat pengguna mulai mengganti URL.
+    previewRequestId++;
+    previewAbortController?.abort();
     clearTimeout(previewTimer);
 
     if (!val) {

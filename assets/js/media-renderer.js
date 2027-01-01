@@ -1,4 +1,4 @@
-import { detectMediaSource } from './media-editor.js';
+import { detectMediaSource, resolveMediaSource } from './media-editor.js';
 
 function escapeHtml(value = '') {
   return String(value)
@@ -9,7 +9,7 @@ function escapeHtml(value = '') {
     .replace(/'/g, '&#39;');
 }
 
-export function renderMediaIntoSlot(options = {}) {
+export async function renderMediaIntoSlot(options = {}) {
   const slot = options.slot;
   if (!slot) return;
 
@@ -21,7 +21,18 @@ export function renderMediaIntoSlot(options = {}) {
     return;
   }
 
-  const info = detectMediaSource(rawUrl, preferredType);
+  // Resolve short social-media URLs (especially vm.tiktok.com) before rendering.
+  // The editor already contains the resolver; the feed renderer must use it too.
+  let info;
+  try {
+    info = await resolveMediaSource(rawUrl, null, preferredType);
+  } catch (error) {
+    console.warn('Resolusi sumber media gagal; memakai deteksi dasar:', error);
+    info = detectMediaSource(rawUrl, preferredType);
+  }
+
+  // The card may have been removed or rerendered while the resolver was running.
+  if (!slot.isConnected) return;
 
   if (info.kind === 'video' && info.embedUrl) {
     slot.innerHTML = `

@@ -342,13 +342,64 @@ export function openEditorModal({
   const mediaInput = fieldsEl.querySelector('#editorMediaUrl');
   const previewBox = fieldsEl.querySelector('#editorMediaPreview');
   let latestSourceType = currentUrl ? detectedInfo.source_type : 'none';
+  let previewTimer = null;
+  let previewRequestId = 0;
+  let previewAbortController = null;
+
+  // Preview editor memakai resolver yang sama dengan halaman utama.
+  // Ini penting untuk URL pendek TikTok (vm.tiktok.com / vt.tiktok.com).
+  const updateEditorPreview = async (rawUrl) => {
+    const requestId = ++previewRequestId;
+    previewAbortController?.abort();
+    previewAbortController = new AbortController();
+
+    const cleanUrl = String(rawUrl || '').trim();
+    if (!cleanUrl) {
+      latestSourceType = 'none';
+      renderMediaPreview(previewBox, detectMediaSource(''));
+      return;
+    }
+
+    const basicInfo = detectMediaSource(cleanUrl);
+    latestSourceType = basicInfo.source_type;
+    previewBox.innerHTML = '<div class="preview-meta">Memuat pratinjau media…</div>';
+
+    try {
+      const resolvedInfo = await resolveMediaSource(
+        cleanUrl,
+        previewAbortController.signal
+      );
+      if (requestId !== previewRequestId || !previewBox?.isConnected) return;
+      latestSourceType = resolvedInfo.source_type || basicInfo.source_type;
+      renderMediaPreview(previewBox, resolvedInfo);
+    } catch (error) {
+      if (error?.name === 'AbortError' || requestId !== previewRequestId) return;
+      renderMediaPreview(previewBox, basicInfo);
+    }
+  };
 
   mediaInput?.addEventListener('input', () => {
     const val = String(mediaInput.value || '').trim();
+    clearTimeout(previewTimer);
+
+    if (!val) {
+      updateEditorPreview('');
+      return;
+    }
+
     const info = detectMediaSource(val);
-    latestSourceType = val ? info.source_type : 'none';
-    renderMediaPreview(previewBox, info);
+    latestSourceType = info.source_type;
+    if (!extractFirstUrl(val)) {
+      renderMediaPreview(previewBox, info);
+      return;
+    }
+
+    // Tunggu sebentar agar tidak mengirim permintaan untuk setiap karakter.
+    previewTimer = setTimeout(() => updateEditorPreview(val), 400);
   });
+
+  // Saat mengedit media yang sudah tersimpan, muat juga preview awalnya.
+  if (currentUrl) updateEditorPreview(currentUrl);
 
   const onSubmitHandler = async (e) => {
     e.preventDefault();

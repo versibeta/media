@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Proposal Penawaran — Sistem Informasi Helpdesk, Inventaris Aset ICT & Peminjaman Perangkat</title>
+  <style>
+    :root {
+      --navy: #0f2342;
+      --navy-light: #1b3a6b;
+      --slate: #334155;
+      --muted: #64748b;
+      --gold: #c9972c;
+      --gold-light: #f6e7c1;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --success: #0f766e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: #1e293b;
+      line-height: 1.6;
+    }
+
+    /* Sticky Top Toolbar */
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--navy);
+      color: #fff;
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+    }
+    .toolbar-title {
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .toolbar-badge {
+      background: var(--gold);
+      color: var(--navy);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+    .btn-print {
+      background: var(--gold);
+      color: var(--navy);
+      border: none;
+      padding: 9px 18px;
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: opacity 0.2s;
+    }
+    .btn-print:hover { opacity: 0.9; }
+
+    /* Page Container */
+    .container {
+      max-width: 960px;
+      margin: 28px auto 60px;
+      padding: 0 16px;
+    }
+
+    /* Cover Header */
+    .hero {
+      background: linear-gradient(135deg, var(--navy) 0%, var(--navy-light) 100%);
+      color: #fff;
+      border-radius: 14px;
+      padding: 40px 36px;
+      border-bottom: 5px solid var(--gold);
+      box-shadow: 0 10px 25px rgba(15,35,66,0.18);
+      margin-bottom: 24px;
+    }
+    .hero-tag {
+      display: inline-block;
+      font-size: 12px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--gold-light);
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+    .hero h1 {
+      font-size: 28px;
+      line-height: 1.25;
+      margin-bottom: 12px;
+    }
+    .hero p {
+      color: #dbeafe;
+      font-size: 15px;
+      max-width: 780px;
+      margin-bottom: 22px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      border-top: 1px solid rgba(255,255,255,0.2);
+      padding-top: 16px;
+      font-size: 13px;
+    }
+    .meta-item span {
+      display: block;
+      color: var(--gold-light);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    /* Section Cards */
+    section.card {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 28px 32px;
+      margin-bottom: 20px;
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 8px rgba(15,23,42,0.04);
+    }
+    h2.sec-title {
+      color: var(--navy);
+      font-size: 19px;
+      border-left: 4px solid var(--gold);
+      padding-left: 12px;
+      margin-bottom: 14px;
+    }
+    h3 {
+      color: var(--navy-light);
+      font-size: 15px;
+      margin: 14px 0 8px;
+    }
+    p { margin-bottom: 10px; font-size: 14.5px; color: var(--slate); }
+    ul { margin-left: 20px; margin-bottom: 10px; font-size: 14px; color: var(--slate); }
+    li { margin-bottom: 5px; }
+
+    /* Interactive Tabs */
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .tab-btn {
+      padding: 8px 14px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: var(--slate);
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Preview Mockups */
+    .preview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin-top: 14px;
+    }
+    .qr-box {
+      border: 2px dashed var(--navy);
+      border-radius: 10px;
+      padding: 16px;
+      background: #f8fafc;
+      display: flex;
+      gap: 14px;
+      align-items: center;
+    }
+    .qr-fake {
+      width: 72px;
+      height: 72px;
+      background: repeating-conic-gradient(#0f2342 0% 25%, #fff 0% 50%) 50% / 14px 14px;
+      border: 3px solid var(--navy);
+      flex-shrink: 0;
+    }
+    .qr-info { font-size: 12px; color: var(--slate); }
+    .qr-info strong { display: block; color: var(--navy); font-size: 13px; }
+
+    .ba-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 16px;
+      background: #fffdf7;
+      font-size: 12.5px;
+    }
+    .ba-box .ba-head {
+      text-align: center;
+      border-bottom: 2px solid var(--navy);
+      padding-bottom: 6px;
+      margin-bottom: 8px;
+      font-weight: 700;
+      color: var(--navy);
+    }
+
+    /* Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 13.5px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 9px 11px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--navy);
+      color: #fff;
+      font-weight: 600;
+    }
+    tr:nth-child(even) td { background: #f8fafc; }
+
+    /* Packages Grid */
+    .pkg-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 16px;
+      margin-top: 14px;
+    }
+    .pkg-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+    }
+    .pkg-card.featured {
+      border: 2px solid var(--gold);
+      background: #fffdf7;
+    }
+    .pkg-badge {
+      display: inline-block;
+      align-self: flex-start;
+      background: var(--gold);
+      color: var(--navy);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin-bottom: 8px;
+    }
+    .pkg-title { font-size: 16px; font-weight: 700; color: var(--navy); }
+    .pkg-price {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--success);
+      margin: 8px 0 12px;
+      padding: 6px 10px;
+      background: #ecfdf5;
+      border-radius: 6px;
+      display: inline-block;
+    }
+    .pay-info {
+      margin-top: 14px;
+      background: #f8fafc;
+      border-left: 4px solid var(--navy);
+      padding: 12px 16px;
+      border-radius: 0 8px 8px 0;
+      font-size: 13.5px;
+    }
+
+    /* Notice / Callout */
+    .callout {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-size: 13.5px;
+      color: #1e3a8a;
+      margin-top: 12px;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12.5px;
+      margin-top: 24px;
+    }
+
+    /* Print / Save PDF Styling */
+    @media print {
+      body { background: #fff; }
+      .toolbar, .tabs { display: none !important; }
+      .container { max-width: 100%; margin: 0; padding: 0; }
+      section.card {
+        box-shadow: none;
+        border: 1px solid #cbd5e1;
+        break-inside: avoid;
+        page-break-inside: avoid;
+        margin-bottom: 14px;
+        padding: 18px 22px;
+      }
+      .hero {
+        box-shadow: none;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+        padding: 26px 28px;
+      }
+      .tab-panel { display: block !important; margin-bottom: 12px; }
+      th, .pkg-badge, .pkg-price, .hero {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <div class="toolbar-title">
+      <span class="toolbar-badge">Proposal Resmi</span>
+      <span>Sistem Informasi Helpdesk, Inventaris Aset ICT & Peminjaman Perangkat</span>
+    </div>
+    <button class="btn-print" onclick="window.print()">
+      🖨️ Cetak / Simpan PDF
+    </button>
+  </div>
+
+  <div class="container">
+    <!-- Hero Cover -->
+    <header class="hero">
+      <div class="hero-tag">Proposal Penawaran & Implementasi Sistem</div>
+      <h1>Sistem Informasi Helpdesk, Inventaris Aset ICT & Peminjaman Perangkat</h1>
+      <p>
+        Platform web terintegrasi berbasis QR Code untuk mendukung kesiapan sarana-prasarana pengajaran taruna,
+        ujian berbasis komputer (CAT), ketertiban administrasi Barang Milik Negara (BMN), serta akuntabilitas
+        peminjaman perangkat dinas di lingkungan <strong>Kampus / Akademi Kepolisian</strong>.
+      </p>
+      <div class="meta-grid">
+        <div class="meta-item">
+          <span>Ditujukan Kepada</span>
+          Kabag Sarpras / Kasubbag IT / PPK Akademi Kepolisian
+        </div>
+        <div class="meta-item">
+          <span>Diajukan Oleh</span>
+          Tim Pengembang / Vendor Solusi IT
+        </div>
+        <div class="meta-item">
+          <span>Nomor Dokumen</span>
+          PROP/ICT-AKP/2027/001
+        </div>
+        <div class="meta-item">
+          <span>Tanggal Penawaran</span>
+          2 Januari 2027
+        </div>
+      </div>
+    </header>
+
+    <!-- 1. Ringkasan Eksekutif -->
+    <section class="card">
+      <h2 class="sec-title">1. Ringkasan Eksekutif</h2>
+      <p>
+        Di lingkungan pendidikan kedinasan seperti Akademi Kepolisian, jadwal pengajaran taruna, ujian berbasis
+        komputer (CAT), serta kegiatan dinas berjalan dengan disiplin waktu yang tinggi. Pelaporan gangguan
+        perangkat yang masih bersifat manual melalui pesan pribadi atau lisan berisiko menyebabkan tindak lanjut
+        terlambat, riwayat pemeliharaan Barang Milik Negara (BMN) tidak terdokumentasi dengan baik, serta sulitnya
+        melacak penanggung jawab perangkat yang dipinjam.
+      </p>
+      <p>
+        Proposal ini menawarkan satu platform web terintegrasi yang menyatukan <strong>Helpdesk & Tindak Lanjut Gangguan</strong>,
+        <strong>Inventaris & Riwayat Pemeliharaan Aset ICT (QR Code)</strong>, serta <strong>Peminjaman Perangkat Dinas</strong>.
+        Sistem dapat dipasang secara <strong>on-premise (server lokal / intranet kampus)</strong> guna menjaga kerahasiaan
+        dan kendali penuh data institusi.
+      </p>
+    </section>
+
+    <!-- 2. Modul Sistem & Pratinjau -->
+    <section class="card">
+      <h2 class="sec-title">2. Ruang Lingkup & Modul Sistem</h2>
+
+      <div class="tabs">
+        <button class="tab-btn active" onclick="openTab(event, 'mod-core')">Modul Inti (Helpdesk & Aset)</button>
+        <button class="tab-btn" onclick="openTab(event, 'mod-loan')">Modul Peminjaman & Checklist</button>
+        <button class="tab-btn" onclick="openTab(event, 'mod-dash')">Dashboard Pimpinan & Laporan</button>
+      </div>
+
+      <div id="mod-core" class="tab-panel active">
+        <h3>A. Helpdesk & Tindak Lanjut Gangguan ICT</h3>
+        <ul>
+          <li>Pelaporan cepat oleh dosen, staf, atau piket kelas cukup dengan <strong>scan QR Code</strong> pada perangkat.</li>
+          <li>Penugasan tiket berjenjang oleh admin/koordinator piket IT kepada personel teknisi lapangan.</li>
+          <li>Status transparan: <em>Laporan Masuk → Ditugaskan → Sedang Ditangani → Menunggu Komponen → Selesai</em>.</li>
+          <li>Pencatatan otomatis waktu respons dan durasi penyelesaian gangguan.</li>
+        </ul>
+        <h3>B. Inventaris & Riwayat Pemeliharaan Aset ICT (BMN)</h3>
+        <ul>
+          <li>Database terpusat perangkat (PC, laptop, proyektor, switch, access point Wi-Fi, audio aula).</li>
+          <li>Pemetaan lokasi per gedung, lantai, dan ruangan kelas/laboratorium.</li>
+          <li>Cetak otomatis stiker label QR Code berstandar kode register BMN.</li>
+          <li>Kartu riwayat pemeliharaan & log pergantian komponen yang terhubung langsung dari tiket Helpdesk.</li>
+        </ul>
+      </div>
+
+      <div id="mod-loan" class="tab-panel">
+        <h3>C. Peminjaman & Serah-Terima Perangkat Dinas</h3>
+        <ul>
+          <li>Pengajuan peminjaman perangkat portabel (laptop dinas, kamera, proyektor, audio lapangan) berbasis jadwal.</li>
+          <li>Persetujuan berjenjang dan pencatatan kondisi barang saat keluar dan dikembalikan.</li>
+          <li>Cetak otomatis <strong>Berita Acara Peminjaman & Pengembalian (PDF)</strong>.</li>
+        </ul>
+        <h3>D. Checklist Kesiapan Ruang Kelas / Lab (Opsional)</h3>
+        <ul>
+          <li>Daftar periksa harian kesiapan proyektor, jaringan, dan perangkat lab sebelum jam pelajaran atau ujian dimulai.</li>
+        </ul>
+      </div>
+
+      <div id="mod-dash" class="tab-panel">
+        <h3>E. Dashboard Eksekutif Pimpinan & Pelaporan</h3>
+        <ul>
+          <li>Ringkasan <em>real-time</em>: jumlah gangguan aktif, perangkat rusak, perangkat sedang dipinjam, dan tingkat ketepatan waktu penyelesaian.</li>
+          <li>Ekspor laporan periodik (harian/bulanan/tahunan) dalam format <strong>PDF dan Excel (CSV)</strong> untuk rapat evaluasi dan audit internal.</li>
+          <li>Rekomendasi perangkat dengan frekuensi kerusakan tinggi sebagai bahan pertimbangan pengadaan/penghapusan BMN.</li>
+        </ul>
+      </div>
+
+      <div class="preview-grid">
+        <div class="qr-box">
+          <div class="qr-fake" aria-label="Contoh QR Code"></div>
+          <div class="qr-info">
+            <strong>KODE BMN: BMN-ICT-KLS02-004</strong>
+            Unit: Proyektor Epson Kelas A-02<br />
+            Lokasi: Gedung Kelas Taruna Lt. 2<br />
+            <em>Scan untuk lapor gangguan / lihat riwayat</em>
+          </div>
+        </div>
+        <div class="ba-box">
+          <div class="ba-head">CONTOH BERITA ACARA PEMINJAMAN (PDF)</div>
+          No. Dokumen: BA-PINJAM/2027/014<br />
+          Perangkat: Laptop Dinas & Proyektor Portabel<br />
+          Status: <strong>Disetujui &amp; Diserahterimakan</strong><br />
+          <em>Dilengkapi kolom tanda tangan Peminjam &amp; Petugas IT.</em>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Hak Akses & Keamanan -->
+    <section class="card">
+      <h2 class="sec-title">3. Skema Keamanan & Matriks Hak Akses (RBAC)</h2>
+      <p>
+        Sistem mendukung instalasi <strong>On-Premise (Server Lokal / Intranet Kampus)</strong> maupun <em>Private Cloud</em>
+        milik institusi, dilengkapi autentikasi terenkripsi, log aktivitas (<em>audit trail</em>), dan backup database terjadwal.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Peran Pengguna</th>
+            <th>Hak Akses Utama</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Pimpinan (Kabag / Kasubbag)</strong></td>
+            <td>Akses dashboard eksekutif (<em>read-only</em>), statistik kinerja respons, dan unduh laporan PDF/Excel.</td>
+          </tr>
+          <tr>
+            <td><strong>Admin / Koordinator Piket IT</strong></td>
+            <td>Kelola master aset ICT, cetak stiker QR, verifikasi peminjaman, dan distribusi tugas teknisi.</td>
+          </tr>
+          <tr>
+            <td><strong>Personel Piket IT / Teknisi</strong></td>
+            <td>Menerima penugasan gangguan, memperbarui status perbaikan, dan mengisi log komponen/tindakan.</td>
+          </tr>
+          <tr>
+            <td><strong>Dosen / Staf / Piket Kelas</strong></td>
+            <td>Scan QR Code untuk mengirim laporan gangguan dan mengajukan peminjaman perangkat dinas.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 4. Timeline Implementasi -->
+    <section class="card">
+      <h2 class="sec-title">4. Rencana Implementasi (8 Minggu)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Tahap</th>
+            <th>Kegiatan Utama</th>
+            <th>Estimasi Waktu</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Tahap 1: Analisis & Persiapan</strong></td>
+            <td>Pemetaan alur kerja piket, format kode aset/BMN, dan struktur gedung/ruangan kampus.</td>
+            <td>Minggu 1 – 2</td>
+          </tr>
+          <tr>
+            <td><strong>Tahap 2: Konfigurasi & Pengembangan</strong></td>
+            <td>Instalasi server lokal, penyesuaian istilah & label, serta integrasi modul utama.</td>
+            <td>Minggu 3 – 5</td>
+          </tr>
+          <tr>
+            <td><strong>Tahap 3: Uji Coba & Migrasi Data</strong></td>
+            <td>Impor data awal perangkat, cetak sampel QR Code, dan uji coba (UAT) bersama tim IT.</td>
+            <td>Minggu 6</td>
+          </tr>
+          <tr>
+            <td><strong>Tahap 4: Pelatihan & Go-Live</strong></td>
+            <td>Bimbingan teknis (Bimtek) admin/teknisi, penyerahan buku panduan, dan peluncuran resmi.</td>
+            <td>Minggu 7 – 8</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 5. Paket Penawaran & Negosiasi -->
+    <section class="card">
+      <h2 class="sec-title">5. Paket Penawaran & Skema Investasi</h2>
+      <p>
+        Seluruh nilai investasi bersifat <strong>fleksibel dan dapat dinegosiasikan</strong> untuk disesuaikan dengan
+        pagu anggaran institusi (DIPA / RKA-KL) serta kebutuhan ruang lingkup di lapangan.
+      </p>
+
+      <div class="pkg-grid">
+        <div class="pkg-card">
+          <div class="pkg-title">Paket A — Standar (Core)</div>
+          <div class="pkg-price">Dapat Dinegosiasikan</div>
+          <ul>
+            <li>Modul Helpdesk & Tindak Lanjut Gangguan</li>
+            <li>Inventaris Aset ICT & Cetak QR Code</li>
+            <li>Dashboard Ringkas & Ekspor PDF/Excel</li>
+            <li>Instalasi On-Premise & Garansi Bug 3 Bulan</li>
+          </ul>
+        </div>
+        <div class="pkg-card featured">
+          <span class="pkg-badge">Direkomendasikan</span>
+          <div class="pkg-title">Paket B — Lengkap</div>
+          <div class="pkg-price">Dapat Dinegosiasikan</div>
+          <ul>
+            <li>Seluruh fitur <strong>Paket A</strong></li>
+            <li>Modul Peminjaman Perangkat & Berita Acara PDF</li>
+            <li>Modul Checklist Kesiapan Kelas / Lab</li>
+            <li>Bimtek Pengguna & Garansi Bug 6 Bulan</li>
+          </ul>
+        </div>
+        <div class="pkg-card">
+          <div class="pkg-title">Paket C — Kustom / Multi-Unit</div>
+          <div class="pkg-price">Sesuai Kajian RAB</div>
+          <ul>
+            <li>Seluruh fitur <strong>Paket B</strong></li>
+            <li>Penyesuaian alur kerja & integrasi SSO/API</li>
+            <li>Dukungan multi-gedung / multi-satker</li>
+            <li>SLA dukungan teknis & pemeliharaan tahunan</li>
+          </ul>
+        </div>
+      </div>
+
+      <div style="margin-top: 16px;">
+        <strong>Simulasi Skema Pembayaran:</strong>
+        <div class="tabs" style="margin-top: 8px;">
+          <button class="tab-btn active" onclick="openPay(event, 'pay-termin')">Termin Bertahap</button>
+          <button class="tab-btn" onclick="openPay(event, 'pay-lump')">Sekali Bayar (Full)</button>
+          <button class="tab-btn" onclick="openPay(event, 'pay-maint')">Pemeliharaan Tahunan</button>
+        </div>
+        <div id="pay-termin" class="pay-info pay-panel">
+          <strong>Skema Termin Bertahap (Umum untuk Pengadaan):</strong> 30% saat SPK/Kontrak, 40% setelah uji coba (UAT), dan 30% setelah Bimtek & Berita Acara Serah Terima (BAST).
+        </div>
+        <div id="pay-lump" class="pay-info pay-panel" style="display:none;">
+          <strong>Skema Sekali Bayar:</strong> 100% dibayarkan setelah seluruh sistem terpasang, diuji coba bersama tim IT, dan BAST ditandatangani.
+        </div>
+        <div id="pay-maint" class="pay-info pay-panel" style="display:none;">
+          <strong>Pemeliharaan & Dukungan Teknis Tahunan (Opsional):</strong> Mencakup pembaruan keamanan, backup/audit sistem, dan dukungan teknis selama jam dinas pasca masa garansi berakhir.
+        </div>
+      </div>
+
+      <div class="callout">
+        <strong>Mekanisme Negosiasi RAB:</strong> Rincian biaya akhir (termasuk ketentuan pajak/PPN dan opsi pengadaan
+        perangkat pendukung seperti printer label &amp; stiker QR tahan air) akan disusun bersama PPK / Kabag Sarpras
+        setelah sesi demo langsung dan survei kebutuhan perangkat.
+      </div>
+    </section>
+
+    <!-- 6. Penutup -->
+    <section class="card">
+      <h2 class="sec-title">6. Penutup</h2>
+      <p>
+        Besar harapan kami dapat menyelenggarakan <strong>sesi demo langsung selama 5–15 menit</strong> bersama
+        pimpinan dan tim IT Akademi Kepolisian untuk memperlihatkan alur kerja aplikasi secara nyata serta
+        mendiskusikan penyesuaian kebutuhan lapangan.
+      </p>
+      <p style="margin-top: 12px;">
+        Hormat kami,<br />
+        <strong>Tim Pengembang / Penyedia Solusi IT</strong>
+      </p>
+    </section>
+
+    <footer>
+      Dokumen ini dapat langsung disimpan sebagai PDF melalui tombol <strong>"Cetak / Simpan PDF"</strong> di bagian atas halaman (pilih tujuan: <em>Save as PDF</em>).
+    </footer>
+  </div>
+
+  <script>
+    function openTab(evt, panelId) {
+      const card = evt.currentTarget.closest('section');
+      card.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      card.querySelectorAll('.tabs .tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById(panelId).classList.add('active');
+      evt.currentTarget.classList.add('active');
+    }
+
+    function openPay(evt, panelId) {
+      const wrapper = evt.currentTarget.closest('div').parentElement;
+      wrapper.querySelectorAll('.pay-panel').forEach(p => p.style.display = 'none');
+      evt.currentTarget.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById(panelId).style.display = 'block';
+      evt.currentTarget.classList.add('active');
+    }
+  </script>
+</body>
+</html>
